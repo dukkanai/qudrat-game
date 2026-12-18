@@ -9,7 +9,7 @@ import {
   stats,
   submit,
 } from "./engine";
-import { digits as d } from "./reading";
+import { digits as d, scoreMessage } from "./reading";
 import { read, write } from "./storage";
 import { Button, colors as c, Line, styles as s } from "./ui";
 import { Round, skills } from "./Round";
@@ -25,7 +25,6 @@ function Solo() {
   const [error, fail] = useState("");
   const [busy, mark] = useState(false);
   const [transition, showTransition] = useState(false);
-  const [advanced, setAdvanced] = useState(false);
   const lock = useRef(false);
   const latest = useRef<State | undefined>(undefined);
   const pending = useRef<Pending | undefined>(undefined);
@@ -81,7 +80,6 @@ function Solo() {
     replace(undefined);
     fail("");
     go(value && saved.game ? "play" : "home");
-    setAdvanced(answer && !saved.game?.done);
     if (!answer) {
       lock.current = false;
       return;
@@ -119,9 +117,6 @@ function Solo() {
         disabled={sound.muted === null || flashing}
         press={sound.toggle}
       />
-      {sound.reader && (
-        <Line size={16}>تتوقف المؤثرات تلقائيًا أثناء استخدام قارئ الشاشة.</Line>
-      )}
       {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
     </>
   );
@@ -163,9 +158,6 @@ function Solo() {
           {page === "home" && (
             <>
               <View style={s.hero}>
-                <Line bold color={c.mint}>
-                  تحدّي الكمي · لعب فردي
-                </Line>
                 <Line title size={32} color="white">
                   من سيقفل القدرات؟
                 </Line>
@@ -180,7 +172,6 @@ function Solo() {
                     hero
                     label={active ? "متابعة اللعب" : "آخر نتيجة"}
                     press={() => {
-                      setAdvanced(false);
                       go("play");
                     }}
                   />
@@ -206,10 +197,6 @@ function Solo() {
                   : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
               </Line>
               {mute}
-              <Line size={16} color={c.muted}>
-                ضغطة واحدة تعتمد إجابتك. تُحفظ نقاط اللعبة على جهازك ولا تعبّر عن
-                درجة اختبار القدرات.
-              </Line>
               <Button label="مسح تقدّمي" press={() => go("clear")} />
             </>
           )}
@@ -253,14 +240,13 @@ function Solo() {
                   <Line bold color={c.gold}>
                     {g.lesson
                       ? "الإجابات الصحيحة " + d(g.correct)
-                      : d(g.score) + " من ١٠٠ نقطة"}
+                      : scoreMessage(g.score)}
                   </Line>
                 </View>
               ) : (
                 <Round
                   key={state.session + "-" + g.index + "-" + g.done}
                   state={state}
-                  advanced={advanced}
                   answer={answer}
                   disabled={disabled}
                   replay={() =>

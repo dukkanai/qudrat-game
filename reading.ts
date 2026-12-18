@@ -37,3 +37,9 @@ export function narration(q: Question) {
     explanations: q.explanations.map(speak),
   };
 }
+
+export function scoreMessage(score: number) {
+  if (score === 0) return "لديك ٠ نقاط";
+  const unit = score >= 3 && score <= 10 ? " نقاط" : " نقطة";
+  return "لقد ربحت " + digits(score) + unit;
+}

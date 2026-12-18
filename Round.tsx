@@ -1,9 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Text, View } from "react-native";
-import { current, points, State } from "./engine";
-import { alternative, digits as d, letters, speak } from "./reading";
+import { current, State } from "./engine";
+import { digits as d, letters, speak } from "./reading";
 import { Button, colors as c, Figure, Line, Meter, styles as s } from "./ui";
 import { Formula, solution } from "./Formula";
+import { strategy } from "./strategies";
+import { scoreMessage } from "./reading";
 
 export const skills: Record<number, string> = {
   18: "النسبة المئوية",
@@ -55,16 +57,16 @@ export function Round({
   answer,
   replay,
   disabled,
-  advanced,
 }: {
   state: State;
   answer: (choice: number, id: string) => void;
   replay: () => void;
   disabled: boolean;
-  advanced: boolean;
 }) {
   const g = state.game!;
   const q = current(state);
+  const teaching = strategy(q);
+  const [help, showHelp] = useState(false);
   const mode =
     g.mode === "mistakes"
       ? "تحدّي أخطائي"
@@ -88,23 +90,7 @@ export function Round({
           <Heading
             text={result}
             color="white"
-            label={
-              result +
-              "، " +
-              mode +
-              "، " +
-              score +
-              (g.won
-                ? "، جميع إجاباتك صحيحة."
-                : "، " +
-                  selected +
-                  ". " +
-                  q.explanations[choice] +
-                  " " +
-                  solutionLabel +
-                  ". " +
-                  q.explanations[q.answer])
-            }
+            label={result}
           />
           <Line bold size={25} color={c.gold}>
             {score}
@@ -122,11 +108,13 @@ export function Round({
             <Line color={c.wrong} bold>
               {selected}
             </Line>
+            <Line title>لماذا هذه الإجابة غير صحيحة؟</Line>
             <Line>{q.explanations[choice]}</Line>
+            <Line title>خطوات الحل</Line>
+            <Line>{teaching.worked}</Line>
             <Line bold color={c.sea}>
               {solutionLabel}
             </Line>
-            <Line>{q.explanations[q.answer]}</Line>
             {formula && <Formula expr={formula} />}
           </View>
         )}
@@ -146,33 +134,12 @@ export function Round({
     );
   }
   const n = "السؤال " + d(g.index + 1) + " من " + total;
-  const value = g.lesson
-    ? ""
-    : "، قيمة السؤال " + d(points(q)) + "، نقاطك " + d(g.score) + " من ١٠٠";
   return (
     <>
-      <Heading
-        text={mode + "   ·   " + n}
-        color={c.sea}
-        label={
-          (advanced ? "إجابة صحيحة. " : "") +
-          mode +
-          "، " +
-          n +
-          value +
-          ". " +
-          [q.prompt, alternative(q)].filter(Boolean).join(" ")
-        }
-      />
+      <Line color={c.sea}>{mode + "   ·   " + n}</Line>
       <Meter ratio={g.index / g.ids.length} />
-      {!g.lesson && (
-        <Line size={16}>
-          {"نقاطك " + d(g.score) + " من ١٠٠   ·   قيمة السؤال " + d(points(q))}
-        </Line>
-      )}
-      <Line title size={23}>
-        {q.prompt}
-      </Line>
+      {!g.lesson && <Line size={16}>{scoreMessage(g.score)}</Line>}
+      <Heading text={q.prompt} label={q.prompt} />
       <Figure q={q} />
       {q.choices.map((x, i) => (
         <Button
@@ -183,6 +150,17 @@ export function Round({
           press={() => answer(i, q.id)}
         />
       ))}
+      <Button
+        label={help ? "إخفاء الشرح" : "اشرح لي"}
+        disabled={disabled}
+        press={() => showHelp(!help)}
+      />
+      {help && (
+        <View style={s.card}>
+          <Heading text="طريقة الحل" label="طريقة الحل" />
+          <Line>{teaching.hint}</Line>
+        </View>
+      )}
     </>
   );
 }

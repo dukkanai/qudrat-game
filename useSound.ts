@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, AppState } from "react-native";
+import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { playEffect, stopEffects, Effect } from "./effects";
 
 const soundKey = "solo-muted-v1";
 export function useSound() {
   const [muted, setMuted] = useState<boolean | null>(null);
-  const [reader, setReader] = useState<boolean | null>(null);
   const [warning, warn] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const foreground = useRef(
@@ -23,7 +22,6 @@ export function useSound() {
   useEffect(() => {
     mounted.current = true;
     let current = true;
-    let observed = false;
     void AsyncStorage.getItem(soundKey).then(
       (value) => {
         if (current) setMuted(value === "1");
@@ -35,29 +33,6 @@ export function useSound() {
         }
       },
     );
-    const change = (enabled: boolean) => {
-      if (!current) return;
-      if (enabled) {
-        allowed.current = false;
-        stop();
-      }
-      setReader(enabled);
-    };
-    const sub = AccessibilityInfo.addEventListener(
-      "screenReaderChanged",
-      (value) => {
-        observed = true;
-        change(value);
-      },
-    );
-    void AccessibilityInfo.isScreenReaderEnabled().then(
-      (value) => {
-        if (!observed) change(value);
-      },
-      () => {
-        if (!observed) change(true);
-      },
-    );
     const life = AppState.addEventListener("change", (state) => {
       foreground.current = state === "active";
       if (!foreground.current) stop();
@@ -65,14 +40,13 @@ export function useSound() {
     return () => {
       current = false;
       mounted.current = false;
-      sub.remove();
       life.remove();
       stop();
     };
   }, []);
   useEffect(() => {
-    allowed.current = muted === false && reader === false;
-  }, [muted, reader]);
+    allowed.current = muted === false;
+  }, [muted]);
   function toggle() {
     if (muted === null) return;
     const next = !muted;
@@ -101,5 +75,5 @@ export function useSound() {
     cue(hit ? "correct" : "wrong");
     if (done) timer.current = setTimeout(() => cue(hit ? "win" : "loss"), 280);
   }
-  return { muted, reader, warning, toggle, feedback, stop };
+  return { muted, warning, toggle, feedback, stop };
 }

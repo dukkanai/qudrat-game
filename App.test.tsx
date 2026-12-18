@@ -19,6 +19,7 @@ const App = jest.mocked(registerRootComponent).mock
 import { bank, current, initial, start } from "./engine";
 import { read, write } from "./storage";
 import { alternative, speak } from "./reading";
+import { strategy } from "./strategies";
 
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: require("react-native").View,
@@ -171,7 +172,7 @@ test.each([true, false])(
     } else {
       expect(screen.getByText("خسرت الجولة")).toBeTruthy();
       expect(screen.getByText(q.explanations[first])).toBeTruthy();
-      expect(screen.getByText(q.explanations[q.answer])).toBeTruthy();
+      expect(screen.getByText(strategy(q).worked)).toBeTruthy();
     }
     await screen.unmountAsync();
     await renderAsync(<App />);
@@ -257,12 +258,19 @@ test.each(bank.map((q) => [q.id, q] as const))(
     await tap("متابعة اللعب");
     expect(screen.getByText(q.prompt)).toBeTruthy();
     if (q.visual) expect(screen.getByText(alternative(q))).toBeTruthy();
+    expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toBe(speak(q.prompt));
+    expect(screen.queryByText(strategy(q).worked)).toBeNull();
+    const beforeHint = await read();
+    await tap("اشرح لي");
+    expect(screen.getByText(strategy(q).hint)).toBeTruthy();
+    expect(screen.queryByText(strategy(q).worked)).toBeNull();
+    expect(await read()).toEqual(beforeHint);
     arabic();
     const wrong = (q.answer + 1) % 4;
     await pressOption(wrong);
     expect(screen.getByText("خسرت الجولة")).toBeTruthy();
     expect(screen.getByText(q.explanations[wrong])).toBeTruthy();
-    expect(screen.getByText(q.explanations[q.answer])).toBeTruthy();
+    expect(screen.getByText(strategy(q).worked)).toBeTruthy();
     expect((await read()).game!.done).toBe(true);
     arabic();
   },
@@ -324,7 +332,7 @@ test("كتم المؤثرات محفوظ ولا يمنع الفوز في خمس�
   expect(screen.getByText("فزت بالجولة!")).toBeTruthy();
   expect(playEffect).not.toHaveBeenCalled();
 });
-test("إعلان السؤال الجديد والنتيجة دون صوت مزاحم أو اعتماد بالتركيز", async () => {
+test("قارئ الشاشة يقرأ السؤال وحده وتعمل المؤثرات", async () => {
   jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockResolvedValue(true);
   const focus = jest
     .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
@@ -337,13 +345,9 @@ test("إعلان السؤال الجديد والنتيجة دون صوت مزا
   await tick(32);
   const next = current(await read());
   expect(focus).toHaveBeenCalledWith(expect.anything(), "focus");
-  expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toContain(
-    "إجابة صحيحة.",
-  );
   focus.mockClear();
-  expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toContain(
-    speak(next.prompt),
-  );
+  expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toBe(speak(next.prompt));
+  expect(screen.getByText("لقد ربحت ٤ نقاط")).toBeTruthy();
   expect(screen.getByText(next.prompt)).toBeTruthy();
   await pressOption((next.answer + 1) % 4);
   await tick();
@@ -352,7 +356,7 @@ test("إعلان السؤال الجديد والنتيجة دون صوت مزا
     "خسرت الجولة",
   );
   focus.mockClear();
-  expect(playEffect).not.toHaveBeenCalled();
+  expect(jest.mocked(playEffect).mock.calls.flat()).toEqual(["correct", "wrong", "loss"]);
 });
 test("الكتم أثناء عرض النتيجة يلغي صوت الخسارة المعلّق", async () => {
   const { q } = await round();
