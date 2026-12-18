@@ -21,6 +21,7 @@ case "$platform" in
   ios)
     export COCOAPODS_DISABLE_STATS=true
     xcodebuild -version
+    test "$(xcodebuild -version | awk '/^Xcode / {print int($2)}')" -ge 26
     pod --version
     (cd ios && pod install)
     projects=(ios/*.xcodeproj)

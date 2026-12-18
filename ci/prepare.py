@@ -39,10 +39,10 @@ if platform == 'android':
             'Unexpected signing configuration')
     gradle.write_text(body)
     props = Path('android/gradle/wrapper/gradle-wrapper.properties')
-    require(r'distributionUrl=https\://services.gradle.org/distributions/gradle-8.14.3-bin.zip'
+    require(r'distributionUrl=https\://services.gradle.org/distributions/gradle-9.0.0-bin.zip'
             in props.read_text().splitlines(), 'Unexpected Gradle distribution')
     with props.open('a') as f:
-        f.write('\ndistributionSha256Sum=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531\n')
+        f.write('\ndistributionSha256Sum=8fad3d78296ca518113f3d29016617c7f9367dc005f932bd9d93bf45ba46072b\n')
     root = ElementTree.parse('android/app/src/main/AndroidManifest.xml')
     removed = {x.get('{http://schemas.android.com/apk/res/android}name')
                for x in root.findall('uses-permission')

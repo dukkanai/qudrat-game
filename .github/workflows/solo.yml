@@ -40,10 +40,14 @@ jobs:
         with:
           node-version: '24.19.0'
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ls --all --offline > /dev/null
+      - run: node ci/dependency_smoke.cjs
       - run: python3 -B ci/test_checks.py
       - run: npm run check
       - run: npm test -- --no-cache
       - run: npm run bundle
+      - run: npm run bundle -- --source-maps --output-dir "$RUNNER_TEMP/metro-maps"
+      - run: python3 -B ci/bundle_inventory.py "$RUNNER_TEMP/metro-maps"
   advisories:
     needs: verify
     runs-on: ubuntu-24.04
@@ -63,20 +67,10 @@ jobs:
             https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip -o "$RUNNER_TEMP/osv.zip"
           sha256sum "$RUNNER_TEMP/osv.zip"
           python3 -B ci/advisories.py "$RUNNER_TEMP/osv.zip"
-  build:
-    needs: verify
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: android
-            runner: ubuntu-24.04
-            minutes: 35
-          - platform: ios
-            runner: macos-15
-            minutes: 45
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: ${{ matrix.minutes }}
+  android:
+    needs: advisories
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -87,4 +81,19 @@ jobs:
         with:
           node-version: '24.19.0'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: bash ci/native.sh "${{ matrix.platform }}"
+      - run: bash ci/native.sh android
+  ios:
+    needs: android
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B ci/check_package.py source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash ci/native.sh ios
