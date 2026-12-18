@@ -55,7 +55,7 @@ jobs:
           w=Path(os.environ["W"])
           s=json.loads(os.environ["BUNDLE"])
           for k in ("p12","profile"):
-              (w/k).write_bytes(base64.b64decode(s[k],validate=True))
+              (w/("signing.p12" if k=="p12" else k)).write_bytes(base64.b64decode(s[k],validate=True))
           (w/"password").write_text(s["password"])
           PY
           unset BUNDLE
@@ -79,7 +79,7 @@ jobs:
           security set-keychain-settings -lut 5400 "$kc"
           security unlock-keychain -p "$kcpass" "$kc"
           security list-keychains -d user -s "$kc" "$HOME/Library/Keychains/login.keychain-db"
-          security import "$W/p12" -k "$kc" -P "$(cat "$W/password")" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          security import "$W/signing.p12" -f pkcs12 -k "$kc" -P "$(cat "$W/password")" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
           security find-identity -v -p codesigning "$kc" | grep 'Apple Distribution:' >/dev/null
           export PROFILE_ID="$profile_id"
