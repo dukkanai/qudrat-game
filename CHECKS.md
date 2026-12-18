@@ -1,6 +1,33 @@
+# سجل المرحلة الثانية
+
+التزام البناء 0ae384287d884a89be0a01fc24f3bfd4511bb7db. عند 04:32 UTC يوم ٢٠٢٦-١٢-١٨ نجح التحقق المحلي على لينكس وتجميع Hermes. أخفق فحص OSV الموثق في SECURITY_REVIEW.md. لم تُنفّذ خطوات البناء الأصلي بعد التوليد. راجع PHASE2.md وQA_REVIEW.md.
+
+```text
+
+> qudrat-solo@0.1.0 check
+> tsc --noEmit && jest --runInBand
+
+PASS ./App.test.tsx
+PASS ./Formula.test.tsx
+PASS ./reading.test.ts
+PASS ./engine.test.ts
+PASS audio/scripts.test.ts
+
+Test Suites: 5 passed, 5 total
+Tests:       86 passed, 86 total
+Snapshots:   0 total
+Time:        4.045 s
+Ran all test suites.
+
+c10b039352d0c4154563f1f6e404af664d2dc3abda2d504a825ade6cb3e51cfc  android/index-86186b4fc21db6f499f90d57fd412353.hbc
+c40c71481cdc056b26f560787388f49a009daa191cceddea7fd536f03fe4bbea  ios/index-e359bd719b1d8d033a16c6c5907d3d8f.hbc
+```
+
+---
+
 # سجل الفحص المحلي
 
-الإصدار 0.1.0، البناء 1، البنك 1 على لينكس. يحدّد الالتزام الذي يضيف هذا السجل النسخة المحلية، ويمكن عرضه بأمر `git log -1 --format=%H -- CHECKS.md`. الوقت أدناه وقت جمع أدلة الفحص بالتوقيت العالمي.
+الإصدار 0.1.0، البناء 1، البنك 1 على لينكس. سجل سابق من 63737b1. الوقت أدناه وقت جمع أدلة الفحص بالتوقيت العالمي.
 
 - نجح تثبيت نظيف من ملف القفل في مجلد معزول باستخدام ذاكرة npm المحلية فقط مع تعطيل سكربتات التثبيت. ظهرت تحذيرات تقادم لتبعيات غير مباشرة، منها glob.
 - نجح فحص التنسيق باستخدام Prettier وفحص الأنواع واختبارات جولة المئة والتدريب والمراجعة والتخزين المحاكى واللغة. أصلحنا انتظار تهيئة الشاشة داخل الاختبار والتحذير الخاص بمفاتيح عناصر المعادلة وأعدنا الفحص.

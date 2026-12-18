@@ -1,3 +1,63 @@
+# المراجعة الدفاعية الحالية
+
+**فشل فحص التبعيات المحدث.** في ١٨ ديسمبر ٢٠٢٦ نُزّلت [قاعدة OSV العامة لحزم npm](https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip) كاملة دون رفع ملف القفل أو إرسال قائمة الحزم. تاريخ تعديل اللقطة 02:33:56 UTC وبصمتها SHA-256 هي `a7c53cb5aa6f65e2fba623638c8fe36fbb36fad665d70c21b3b77ad70e1d50b3`. قارَن `python3 -B ci/advisories.py build/phase2/osv.zip` الإصدارات في القفل مع السجلات غير المسحوبة. خرج بالرمز ١. قارنا حدود الإصدارات يدويًا أيضًا. السجل الكامل أدناه.
+
+٣٥ مطابقة على مستوى الإصدار والتنبيه تعود إلى ٣٢ معرّفًا مختلفًا. منها ٢٥ عالية و١٠ متوسطة. تعني nondev أن الاعتماد لا يحمل علامة التطوير فقط في القفل. لا تثبت المطابقة وجود الشفرة في الهاتف أو إمكان الوصول إلى الحالة المتأثرة. تظهر tar ضمن أدوات Expo وimage-size ضمن Metro. لا يغطي الفحص مكتبات المنصات الأصلية أو كل أشكال النطاقات أو ثغرات غير مسجلة.
+
+| التبعية | النسخ الحالية | عدد المطابقات | أول حدّ إصلاح يغطي النطاقات المرصودة وفق اللقطة |
+|---|---|---|---|
+| tar | 7.5.24 | 22 | 8.0.2 |
+| postcss | 8.4.49 | 4 | 8.5.23 |
+| image-size | 1.2.1 | 2 | 2.0.3 |
+| minimatch | 9.0.9 و10.2.6 | 4 | 11.0.8 |
+| glob | 7.2.3 و13.0.7 | 3 | 14.0.6 |
+
+لم تتغير التبعيات. تتطلب معالجة هذه النتائج مراجعة توافق أدوات البناء وإعادة الاختبارات والمسح بعد التحديث. لا يُستنتج من حدود الإصلاح توافق الترقية مع Expo. تبقى نتائج التبعيات والحزم الأصلية مانع اعتماد.
+
+نجح فحص الأنماط المشبوهة والأسماء المحظورة على المصدر المتتبع وحزمتي Hermes، وفحص مصادر npm وبصماتها لـ١٠١٩ مدخلًا. لا يغطي ذلك تاريخ Git أو أسرارًا لا تطابق الأنماط. أُضيف حظر الاهتزاز إلى app.json. في سير العمل يفحص ci/check_package.py محتوى الحزم والتوقيع وإعدادات النسخ الاحتياطي والأذونات النهائية لأندرويد ووصف الاستخدام ومنصة المحاكي لآيفون. لم يُنفذ هذا الجزء على حزم أصلية. راجع PHASE2.md.
+
+```text
+OSV entries 234563 locked package names 655
+glob 13.0.7 nondev GHSA-c6wh-w8c3-cv3g MODERATE
+glob 13.0.7 nondev GHSA-qxr8-q827-836c MODERATE
+glob 7.2.3 nondev GHSA-c6wh-w8c3-cv3g MODERATE
+image-size 1.2.1 nondev GHSA-5p2g-fcmc-qvqq HIGH
+image-size 1.2.1 nondev GHSA-w3rx-r6r6-pgpr HIGH
+minimatch 10.2.6 nondev GHSA-c859-jr93-m5j4 MODERATE
+minimatch 10.2.6 nondev GHSA-g3hv-75wg-m249 MODERATE
+minimatch 9.0.9 nondev GHSA-c859-jr93-m5j4 MODERATE
+minimatch 9.0.9 nondev GHSA-g3hv-75wg-m249 MODERATE
+postcss 8.4.49 nondev GHSA-6g55-p6wh-862q HIGH
+postcss 8.4.49 nondev GHSA-fxqj-rqcc-2cmp MODERATE
+postcss 8.4.49 nondev GHSA-qx2v-qp2m-jg93 MODERATE
+postcss 8.4.49 nondev GHSA-r28c-9q8g-f849 HIGH
+tar 7.5.24 nondev GHSA-25mm-r35j-6hgm HIGH
+tar 7.5.24 nondev GHSA-343g-5v7x-x325 HIGH
+tar 7.5.24 nondev GHSA-3wwj-8j6r-q339 HIGH
+tar 7.5.24 nondev GHSA-4pf9-5fpx-xmr6 HIGH
+tar 7.5.24 nondev GHSA-5qxq-cgm8-6j7r HIGH
+tar 7.5.24 nondev GHSA-6wwr-g865-f46r HIGH
+tar 7.5.24 nondev GHSA-72fp-85cc-g945 HIGH
+tar 7.5.24 nondev GHSA-7c32-79xj-j3jp HIGH
+tar 7.5.24 nondev GHSA-9239-v992-p74f HIGH
+tar 7.5.24 nondev GHSA-98v3-7xjr-fg83 HIGH
+tar 7.5.24 nondev GHSA-9hmx-4f52-v64x HIGH
+tar 7.5.24 nondev GHSA-ffhw-4r4q-5cwv HIGH
+tar 7.5.24 nondev GHSA-gvrf-jx37-rjv5 HIGH
+tar 7.5.24 nondev GHSA-hqgx-p3r3-2cfg HIGH
+tar 7.5.24 nondev GHSA-jmj2-9c5q-vw73 HIGH
+tar 7.5.24 nondev GHSA-mhqm-9wj8-w7r4 HIGH
+tar 7.5.24 nondev GHSA-mpg7-vg3p-wc3m HIGH
+tar 7.5.24 nondev GHSA-p96f-8xj2-g85p MODERATE
+tar 7.5.24 nondev GHSA-qv2w-fc3h-pm27 HIGH
+tar 7.5.24 nondev GHSA-rgjp-p5j7-w36x HIGH
+tar 7.5.24 nondev GHSA-wpwg-r92p-fjjh HIGH
+tar 7.5.24 nondev GHSA-xm6h-2993-3ch9 HIGH
+Matches or review required: 35
+```
+
+---
+
 # نتيجة المراجعة الدفاعية للجودة
 
 راجعت شجرة العمل المحلية للفرع `mvp/solo` قبل الالتزام فوق `b808b681c2435b282fe905eb42b9fd77cb8f7e58` بتاريخ 2026-12-18 عند 02:59 UTC. إصدار التطبيق 0.1.0، البناء 1، البنك 1. بصمة `sha256sum engine.ts storage.ts app.json | sha256sum` هي `0682b9b8911eb8f33ad9b9128fdd318a25b388e25ad1a3544db8c135b6f8158c`. البصمة توثّق لحظة الفحص فقط.
