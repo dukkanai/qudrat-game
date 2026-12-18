@@ -1,5 +1,10 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  renderAsync,
+  screen,
+} from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import App from "./App";
 import { bank, current, initial, start } from "./engine";
@@ -13,12 +18,23 @@ jest.mock("react-native-safe-area-context", () => ({
 jest.mock("@react-native-async-storage/async-storage", () =>
   require("@react-native-async-storage/async-storage/jest/async-storage-mock"),
 );
+// Resolve lazy React Native exports during module loading, before timed interactions.
+import {
+  AccessibilityInfo,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  Text,
+  View,
+} from "react-native";
+void [AccessibilityInfo, Pressable, ScrollView, StatusBar, Text, View];
+
 beforeEach(async () => {
   await AsyncStorage.clear();
   jest.clearAllMocks();
 });
 const tap = async (text: string) => {
-  const node = await screen.findByText(text);
+  const node = screen.getByText(text);
   await act(async () => {
     fireEvent.press(node);
   });
@@ -36,11 +52,11 @@ function arabic() {
   };
   scan(screen.toJSON());
 }
-test("التركيز لا يعتمد والضغط المزدوج يحفظ الأول ويستأنف الشرح", async () => {
-  render(<App />);
+async function round() {
+  await renderAsync(<App />);
   await tap("ابدأ جولة المئة");
-  const s = await read();
-  const q = current(s);
+  const state = await read();
+  const q = current(state);
   const options = screen.getAllByRole("button").slice(0, 4);
   expect(options.map((x) => x.props.accessibilityLabel.split("،")[0])).toEqual([
     "ألف",
@@ -48,18 +64,93 @@ test("التركيز لا يعتمد والضغط المزدوج يحفظ الأ
     "جيم",
     "دال",
   ]);
-  for (const button of options) fireEvent(button, "focus");
-  expect((await read()).game!.choice).toBeNull();
+  expect(AsyncStorage.setItem).toHaveBeenCalledTimes(1);
+  return { state, q, options };
+}
+test("مرور التركيز لا يعتمد والتنشيط المتعمد يعتمد مرة واحدة", async () => {
+  const { state, q, options } = await round();
+  for (const option of options) {
+    fireEvent(option, "focus");
+    fireEvent(option, "blur");
+    expect(await read()).toEqual(state);
+  }
+  expect(AsyncStorage.setItem).toHaveBeenCalledTimes(1);
   arabic();
-  const i = (q.answer + 1) % 4;
   await act(async () => {
-    fireEvent.press(options[i]);
     fireEvent.press(options[q.answer]);
   });
   expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
-  expect((await read()).game!.choice).toBe(i);
-  screen.unmount();
-  render(<App />);
+  expect((await read()).game).toMatchObject({
+    answers: [q.answer],
+    choice: q.answer,
+    score: 4,
+    correct: 1,
+  });
+});
+test.each([true, false])(
+  "ضغط خيارين قبل اكتمال الكتابة واستعادة الجولة، الأول صحيح %s",
+  async (hit) => {
+    const { state, q, options } = await round();
+    const wrong = (q.answer + 1) % 4;
+    const first = hit ? q.answer : wrong;
+    let release!: () => void;
+    const barrier = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const storage = jest.mocked(AsyncStorage.multiSet);
+    const original = storage.getMockImplementation()!;
+    storage.mockImplementationOnce(async (pairs) => {
+      await barrier;
+      await original(pairs);
+    });
+    // Both activations reach the same render before React commits the busy state.
+    await act(async () => {
+      fireEvent.press(options[first]);
+      fireEvent.press(options[hit ? wrong : q.answer]);
+    });
+    expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+    expect(await read()).toEqual(state);
+    await act(async () => {
+      release();
+    });
+    const saved = await read();
+    expect(saved.game).toMatchObject({
+      answers: [first],
+      choice: first,
+      score: hit ? 4 : 0,
+      correct: hit ? 1 : 0,
+    });
+    expect(saved.history[q.id].attempts).toBe(1);
+    await screen.unmountAsync();
+    await renderAsync(<App />);
+    await tap("متابعة اللعب");
+    expect(
+      screen.getByText(hit ? /^إجابة صحيحة/ : /^إجابة غير صحيحة/).props
+        .children,
+    ).toContain(q.explanations[first]);
+    const restored = screen.getAllByRole("button").slice(0, 4);
+    for (const button of restored) {
+      expect(button).toBeDisabled();
+      fireEvent.press(button);
+    }
+    expect(await read()).toEqual(saved);
+    expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+    await tap("السؤال التالي");
+    expect((await read()).game).toMatchObject({
+      index: 1,
+      answers: [first],
+      score: hit ? 4 : 0,
+    });
+  },
+);
+test("استعادة الخطأ ودفتر المراجعة بسؤال مختلف", async () => {
+  const { q, options } = await round();
+  const i = (q.answer + 1) % 4;
+  await act(async () => {
+    fireEvent.press(options[i]);
+  });
+  await screen.unmountAsync();
+  await renderAsync(<App />);
   await tap("متابعة اللعب");
   expect(screen.getByText(/إجابة غير صحيحة/).props.children).toContain(
     q.explanations[i],
@@ -75,7 +166,7 @@ test("التركيز لا يعتمد والضغط المزدوج يحفظ الأ
   expect(current(await read()).id).not.toBe(q.id);
 });
 test("إعادة محاولة الحفظ تحتفظ بالإجابة", async () => {
-  render(<App />);
+  await renderAsync(<App />);
   await tap("العب على مهارة");
   await tap("النسبة المئوية");
   const q = current(await read());
@@ -95,7 +186,7 @@ test.each(bank.map((q) => [q.id, q] as const))(
     s.game!.ids = [q.id];
     s.history = { [q.id]: { attempts: 0, correct: 0, firstSuccess: 0 } };
     await write(s);
-    render(<App />);
+    await renderAsync(<App />);
     await tap("متابعة اللعب");
     expect(screen.getByText(q.prompt)).toBeTruthy();
     if (q.visual) expect(screen.getByText(alternative(q))).toBeTruthy();
@@ -110,18 +201,18 @@ test.each(bank.map((q) => [q.id, q] as const))(
 );
 test("يتطلب المسح تأكيدًا ويستمر بعد إعادة الفتح", async () => {
   await write(start(initial()));
-  render(<App />);
+  await renderAsync(<App />);
   await tap("مسح تقدّمي");
   expect((await read()).session).toBe(1);
   await tap("تأكيد حذف التقدّم");
-  screen.unmount();
-  render(<App />);
-  await screen.findByText("ابدأ جولة المئة");
+  await screen.unmountAsync();
+  await renderAsync(<App />);
+  screen.getByText("ابدأ جولة المئة");
   expect(screen.queryByText("متابعة اللعب")).toBeNull();
   expect(await read()).toEqual(initial());
 });
 test("جولة كاملة عبر الواجهة وحفظ النتيجة", async () => {
-  render(<App />);
+  await renderAsync(<App />);
   await tap("ابدأ جولة المئة");
   for (let j = 0; j < 15; j++) {
     const q = current(await read());
