@@ -143,14 +143,16 @@ jobs:
           assert not set(e)&{"aps-environment","com.apple.developer.healthkit","com.apple.developer.associated-domains"}
           assert not any("UsageDescription" in k for k in info) and not info.get("UIBackgroundModes")
           assert not info.get("NSAppTransportSecurity",{}).get("NSAllowsArbitraryLoads")
-          for i in p.rglob("*"):
-              assert not i.is_symlink()
-              name=i.relative_to(p)
-              if str(name)=="embedded.mobileprovision" or "_CodeSignature" in name.parts:
-                  continue
-              gate.check_name(name.as_posix())
-              if i.is_file():
-                  gate.local_file(i)
+          def signed_inventory(p):
+              def paths():
+                  for i in p.rglob("*"):
+                      gate.require(not i.is_symlink(), "رابط في التطبيق")
+                      name = i.relative_to(p)
+                      if name.as_posix() == "embedded.mobileprovision" or "_CodeSignature" in name.parts:
+                          continue
+                      yield name.as_posix()
+              return gate.check_files(p, paths(), "ios")
+          print("Verified signed iOS inventory:", signed_inventory(p))
           PY
           cp "${ipas[0]}" "$RUNNER_TEMP/qudrat-internal.ipa"
           shasum -a 256 "$RUNNER_TEMP/qudrat-internal.ipa"
