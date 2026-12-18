@@ -17,7 +17,7 @@ jobs:
         with:
           ref: '01c0e65dd515f03a76e9de675e40ccd5abcd4061'
           persist-credentials: false
-      - uses: actions/setup-node@49933ea528caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.19.0'
       - run: npm ci --ignore-scripts --no-audit --no-fund
