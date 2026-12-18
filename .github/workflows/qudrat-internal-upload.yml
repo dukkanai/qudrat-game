@@ -1,0 +1,40 @@
+name: Upload Qudrat build 1 for internal TestFlight
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+concurrency:
+  group: qudrat-internal-upload-build-1
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.repository == 'dukkanai/qudrat-game' && github.ref == 'refs/heads/main'
+    environment: qudrat-upload-once
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: qudrat-private-iphone
+          repository: dukkanai/qudrat-game
+          run-id: '50286481666'
+          github-token: ${{ github.token }}
+          path: incoming
+      - name: Check the exact signed IPA
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' be99b025aa2d1ae84c092add4950a7438b474b264ac203604d0fc063dfc67bed incoming/qudrat-internal.ipa | shasum -a 256 -c -
+          python3 - <<'PY'
+          import plistlib,zipfile
+          with zipfile.ZipFile("incoming/qudrat-internal.ipa") as p:
+              name,=[n for n in p.namelist() if n.startswith("Payload/") and n.count("/")==2 and n.endswith(".app/Info.plist")]
+              data=plistlib.loads(p.read(name))
+              assert (data["CFBundleIdentifier"],data["DTPlatformName"],data["CFBundleShortVersionString"],data["CFBundleVersion"])==("com.qudratgame.app","iphoneos","0.1.0","1")
+          PY
+      - name: Upload this build to App Store Connect only
+        env:
+          APPLE_UPLOAD_PASSWORD: ${{ secrets.QUDRAT_UPLOAD_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_UPLOAD_PASSWORD"
+          xcrun altool --upload-app -f incoming/qudrat-internal.ipa -t ios -u sheglawy@gmail.com -p @env:APPLE_UPLOAD_PASSWORD --output-format json
