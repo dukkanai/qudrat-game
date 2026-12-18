@@ -1,4 +1,5 @@
 """Generate disposable native projects from the locked Expo template only."""
+import json
 import os
 from pathlib import Path, PurePosixPath
 import plistlib
@@ -50,6 +51,12 @@ if platform == 'android':
     require({'android.permission.INTERNET', 'android.permission.VIBRATE'} <= removed,
             'Permission removal missing')
 else:
+    # Expo SDK 55 reads this before CocoaPods selects the React Native libraries.
+    # Build from source rather than copying signed prebuilt frameworks; leave the package gate intact.
+    props = Path('ios/Podfile.properties.json')
+    config = json.loads(props.read_text())
+    config['ios.buildReactNativeFromSource'] = 'true'
+    props.write_text(json.dumps(config, indent=2) + '\n')
     project, = Path('ios').glob('*.xcodeproj')
     info = plistlib.loads((project.parent / project.stem / 'Info.plist').read_bytes())
     require(not any('UsageDescription' in key for key in info)
