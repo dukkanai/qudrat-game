@@ -1,0 +1,182 @@
+import React from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { alternative, digits, speak } from "./reading";
+import type { Question } from "./engine";
+
+export const colors = {
+  ink: "#132843",
+  muted: "#465971",
+  sea: "#006857",
+  mint: "#B1F8DC",
+  paper: "#F2F6FB",
+  gold: "#FFDB83",
+  wrong: "#93293A",
+};
+export const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.paper, direction: "ltr" },
+  body: {
+    width: "100%",
+    maxWidth: 620,
+    alignSelf: "center",
+    paddingHorizontal: 18,
+    paddingVertical: 20,
+    gap: 16,
+  },
+  card: {
+    backgroundColor: "white",
+    padding: 18,
+    gap: 12,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#DBE3EE",
+  },
+  hero: { backgroundColor: colors.ink, padding: 22, gap: 14, borderRadius: 26 },
+  button: {
+    minHeight: 56,
+    borderRadius: 16,
+    backgroundColor: "white",
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#657A93",
+  },
+  track: {
+    height: 9,
+    borderRadius: 6,
+    overflow: "hidden",
+    alignItems: "flex-end",
+    backgroundColor: "#DFE8EF",
+  },
+  row: { flexDirection: "row-reverse", gap: 8, alignItems: "center" },
+});
+export function Line({
+  children,
+  size = 18,
+  color = colors.ink,
+  bold = false,
+  title = false,
+}: {
+  children: string;
+  size?: number;
+  color?: string;
+  bold?: boolean;
+  title?: boolean;
+}) {
+  return (
+    <Text
+      accessibilityLanguage="ar-SA"
+      accessibilityRole={title ? "header" : undefined}
+      accessibilityLabel={speak(children)}
+      style={{
+        textAlign: "right",
+        writingDirection: "rtl",
+        fontWeight: bold || title ? "700" : "400",
+        fontSize: size,
+        color,
+      }}
+    >
+      {children}
+    </Text>
+  );
+}
+export function Button({
+  label,
+  press,
+  hero = false,
+  primary = false,
+  selected = false,
+  tone,
+  disabled = false,
+  hint,
+}: {
+  label: string;
+  press: () => void;
+  hero?: boolean;
+  primary?: boolean;
+  selected?: boolean;
+  tone?: "yes" | "no";
+  disabled?: boolean;
+  hint?: string;
+}) {
+  const bg = hero
+    ? colors.mint
+    : tone === "no"
+      ? colors.wrong
+      : tone === "yes" || primary
+        ? colors.sea
+        : "white";
+  return (
+    <Pressable
+      accessibilityLanguage="ar-SA"
+      accessibilityRole="button"
+      accessible
+      accessibilityLabel={speak(label)}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled, selected }}
+      disabled={disabled}
+      onPress={press}
+      style={({ pressed }) => [
+        styles.button,
+        {
+          backgroundColor: bg,
+          borderColor: bg === "white" ? "#657A93" : bg,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
+        },
+      ]}
+    >
+      <Line bold color={hero || bg === "white" ? colors.ink : "white"}>
+        {label}
+      </Line>
+    </Pressable>
+  );
+}
+export function Meter({ ratio }: { ratio: number }) {
+  return (
+    <View style={styles.track}>
+      <View
+        style={{
+          width: `${ratio * 100}%`,
+          height: "100%",
+          backgroundColor: colors.sea,
+        }}
+      />
+    </View>
+  );
+}
+export function Figure({ q }: { q: Question }) {
+  const v = q.visual;
+  if (!v) return null;
+  const max = Math.max(...v.rows.map((r) => Number(r[1])));
+  const bars = v.kind === "bars";
+  return (
+    <View style={styles.card}>
+      <View
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+        style={{ gap: 10 }}
+      >
+        {[v.headers, ...v.rows].map(([label, n], i) => (
+          <View key={i} style={{ gap: 6 }}>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Line bold={!i}>{String(label)}</Line>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Line bold={!i}>{i ? digits(Number(n)) : String(n)}</Line>
+              </View>
+            </View>
+            {bars && i > 0 ? (
+              <Meter ratio={Number(n) / max} />
+            ) : (
+              <View style={{ height: 1, backgroundColor: "#BACCDC" }} />
+            )}
+          </View>
+        ))}
+      </View>
+      <Line size={16} color={colors.muted}>
+        {alternative(q)}
+      </Line>
+    </View>
+  );
+}

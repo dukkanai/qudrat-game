@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "من سيقفل القدرات",
+    "slug": "qudrat-solo",
+    "version": "0.1.0",
+    "platforms": ["ios", "android"],
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "local.qudrat.solo",
+      "buildNumber": "1",
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "ar",
+        "CFBundleLocalizations": ["ar"]
+      }
+    },
+    "android": {
+      "package": "local.qudrat.solo",
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.INTERNET"
+      ]
+    },
+    "updates": { "enabled": false }
+  }
+}
