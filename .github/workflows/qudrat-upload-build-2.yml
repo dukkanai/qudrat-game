@@ -1,0 +1,78 @@
+name: Upload Qudrat build 2 for internal TestFlight
+on:
+  workflow_dispatch:
+permissions:
+  actions: read
+concurrency:
+  group: qudrat-internal-upload-build-2
+  cancel-in-progress: false
+jobs:
+  upload:
+    if: github.repository == 'dukkanai/qudrat-game' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: qudrat-upload-once
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - name: Download and verify the pinned signing artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          gh api repos/dukkanai/qudrat-game/actions/artifacts/17241556295 > qudrat-b2-artifact.json
+          python3 - <<'PY'
+          import json
+          a=json.load(open("qudrat-b2-artifact.json"))
+          assert a["id"]==17241556295 and a["workflow_run"]["id"]==50327827267
+          assert a["name"]=="qudrat-build-2-private-iphone" and a["expired"] is False
+          assert a["digest"]=="sha256:4d8437da408ad67244b54faf626a88652706e30db202ff5bf2025e10ef8724d5"
+          PY
+          gh api repos/dukkanai/qudrat-game/actions/artifacts/17241556295/zip > qudrat-b2-artifact.zip
+          printf '%s  %s\n' 4d8437da408ad67244b54faf626a88652706e30db202ff5bf2025e10ef8724d5 qudrat-b2-artifact.zip | shasum -a 256 -c -
+          python3 - <<'PY'
+          import hashlib,plistlib,stat,zipfile
+          from pathlib import Path, PurePosixPath
+          with zipfile.ZipFile("qudrat-b2-artifact.zip") as z:
+              entry,=z.infolist()
+              assert entry.filename=="qudrat-internal.ipa" and not stat.S_ISLNK(entry.external_attr >> 16)
+              assert 0<entry.file_size<30_000_000
+              raw=z.read(entry)
+          assert hashlib.sha256(raw).hexdigest()=="dcbf158ff925841ed391c0666a49af353f30167aaae4774d46d95f1c32608bbc"
+          Path("qudrat-b2.ipa").write_bytes(raw)
+          with zipfile.ZipFile("qudrat-b2.ipa") as p:
+              entries=p.infolist()
+              assert len(entries)==len({e.filename for e in entries})
+              for e in entries:
+                  n=PurePosixPath(e.filename)
+                  assert not n.is_absolute() and ".." not in n.parts and "\\" not in e.filename
+                  assert not stat.S_ISLNK(e.external_attr >> 16)
+              name,=[e.filename for e in entries if e.filename.startswith("Payload/") and e.filename.count("/")==2 and e.filename.endswith(".app/Info.plist")]
+              data=plistlib.loads(p.read(name))
+              assert (data["CFBundleIdentifier"],data["DTPlatformName"],data["CFBundleShortVersionString"],data["CFBundleVersion"])==("com.qudratgame.app","iphoneos","0.1.0","2")
+          PY
+          evidence=$(mktemp -d "$RUNNER_TEMP/qudrat-b2-verify.XXXXXXXX")
+          trap 'rm -rf -- "$evidence"' EXIT
+          /usr/bin/ditto -x -k qudrat-b2.ipa "$evidence"
+          apps=("$evidence"/Payload/*.app)
+          test "${#apps[@]}" -eq 1
+          codesign --verify --deep --strict "${apps[0]}"
+          codesign -d --entitlements - "${apps[0]}" > "$evidence/app-entitlements.plist"
+          security cms -D -i "${apps[0]}/embedded.mobileprovision" > "$evidence/profile.plist"
+          python3 - "$evidence" <<'PY'
+          import sys,plistlib
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          ent=plistlib.loads((p/"app-entitlements.plist").read_bytes())
+          profile=plistlib.loads((p/"profile.plist").read_bytes())
+          app_id="9G7GPBG7FB.com.qudratgame.app"
+          assert ent["application-identifier"]==profile["Entitlements"]["application-identifier"]==app_id
+          assert ent.get("get-task-allow",False) is False and not profile.get("ProvisionedDevices") and not profile.get("ProvisionsAllDevices")
+          PY
+      - name: Upload this internal build to App Store Connect
+        env:
+          APPLE_UPLOAD_PASSWORD: ${{ secrets.QUDRAT_UPLOAD_PASSWORD_B2 }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_UPLOAD_PASSWORD"
+          xcrun altool --upload-app -f "$RUNNER_TEMP/qudrat-b2.ipa" -t ios -u sheglawy@gmail.com -p @env:APPLE_UPLOAD_PASSWORD --output-format json
