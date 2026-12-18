@@ -74,7 +74,7 @@ def verify(path):
     info = plistlib.loads((path / "Info.plist").read_bytes())
     gate.require(info["CFBundleIdentifier"] == APP_ID
                  and info["DTPlatformName"] == "iphoneos"
-                 and info["CFBundleVersion"] == "2"
+                 and info["CFBundleVersion"] == "3"
                  and not any("UsageDescription" in k for k in info)
                  and not info.get("UIBackgroundModes")
                  and not info.get("NSAppTransportSecurity", {}).get("NSAllowsArbitraryLoads")

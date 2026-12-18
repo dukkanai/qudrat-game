@@ -7,15 +7,16 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "local.qudrat.solo",
-      "buildNumber": "2",
+      "buildNumber": "3",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "ar",
+        "ITSAppUsesNonExemptEncryption": false,
         "CFBundleLocalizations": ["ar"]
       }
     },
     "android": {
       "package": "local.qudrat.solo",
-      "versionCode": 2,
+      "versionCode": 3,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO",
