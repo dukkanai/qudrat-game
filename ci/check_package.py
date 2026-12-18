@@ -1,5 +1,6 @@
 """Offline checks for tracked source, unsigned APK and iOS simulator app."""
 import sys
+import hashlib
 
 import json
 import os
@@ -59,20 +60,72 @@ def local_file(path):
         scan(stream)
 
 
+EFFECTS = {
+    "correct": "54189a2cc761c5dcbe5a069eafa206679986aa9ca3e90514c9f6f352e656e74e",
+    "loss": "0c04273f73035fcd613191607a51b89b77d50511284067e01301c764de540e73",
+    "win": "db48b3326c37f00664896adb67ef6665272d6a214c6dd0f59cd758ac05f5706f",
+    "wrong": "7d1b5a7695f118a52ba3e5d3a4b92f98bbe4fe046ed1e4eb7a22c91f0787f8cc",
+}
+BLOCKED = {"INTERNET", "VIBRATE", "RECORD_AUDIO", "READ_EXTERNAL_STORAGE",
+           "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW", "MODIFY_AUDIO_SETTINGS",
+           "FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+           "POST_NOTIFICATIONS", "ACCESS_NETWORK_STATE", "WAKE_LOCK"}
+
+
+def expected_effects(platform):
+    prefix = {"source": "audio/effects/", "ios": "assets/audio/effects/",
+              "android": "res/raw/audio_effects_"}[platform]
+    return {prefix + name + ".wav": digest for name, digest in EFFECTS.items()}
+
+
+def check_stream(name, stream, remaining, packaged=True):
+    if name in remaining:
+        data = stream.read(24001)
+        require(len(data) <= 24000 and hashlib.sha256(data).hexdigest() == remaining[name],
+                "مؤثر صوتي غير مطابق")
+        del remaining[name]
+    else:
+        check_name(name, packaged)
+        scan(stream)
+
+
+def check_files(root, names, platform):
+    remaining = expected_effects(platform)
+    count = 0
+    for name in names:
+        if name not in remaining:
+            check_name(name, packaged=platform != "source")
+        item = root / name
+        require(not item.is_symlink(), "رابط في التطبيق")
+        if platform != "source" and item.is_dir():
+            continue
+        require(item.is_file(), "ملف غير عادي")
+        with item.open("rb") as stream:
+            check_stream(name, stream, remaining, platform != "source")
+        count += 1
+    require(not remaining, "مؤثرات صوتية ناقصة")
+    return count
+
+
+def check_ios_files(path):
+    return check_files(path, (p.relative_to(path).as_posix() for p in path.rglob("*")), "ios")
+
+
 def source():
     tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
-    for name in filter(None, tracked):
-        check_name(name, packaged=False)
-        local_file(Path(name))
+    check_files(Path("."), filter(None, tracked), "source")
     config = json.loads(Path("app.json").read_text())["expo"]
     android = config["android"]
     require(android["package"] == config["ios"]["bundleIdentifier"] == APP
             and android["allowBackup"] is False and config["updates"]["enabled"] is False,
             "إعدادات التطبيق غير متوقعة")
-    blocked = {"INTERNET", "VIBRATE", "RECORD_AUDIO", "READ_EXTERNAL_STORAGE",
-               "WRITE_EXTERNAL_STORAGE", "SYSTEM_ALERT_WINDOW"}
-    require({"android.permission." + p for p in blocked} <= set(android["blockedPermissions"]),
-            "حظر الأذونات غير مكتمل")
+    require({"android.permission." + p for p in BLOCKED} <= set(android["blockedPermissions"])
+            and not android.get("permissions"), "حظر الأذونات غير مكتمل")
+    require(config["plugins"] == [["expo-audio", {
+        "microphonePermission": False, "recordAudioAndroid": False,
+        "enableBackgroundRecording": False, "enableBackgroundPlayback": False}]]
+        and all(value is False for value in config["plugins"][0][1].values()),
+        "إعدادات الصوت غير مطابقة")
     lock = json.loads(Path("package-lock.json").read_text())["packages"]
     for name, entry in lock.items():
         if name:
@@ -108,11 +161,12 @@ def android(path):
         with path.open("rb") as raw:
             raw.seek(apk.start_dir - 16)
             require(raw.read(16) != b"APK Sig Block 42", "كتلة توقيع أندرويد")
+        remaining = expected_effects("android")
         for entry in apk.infolist():
-            check_name(entry.filename)
             require(not stat.S_ISLNK(entry.external_attr >> 16), "رابط في الحزمة")
             with apk.open(entry) as stream:
-                scan(stream)
+                check_stream(entry.filename, stream, remaining)
+        require(not remaining, "مؤثرات صوتية ناقصة")
     analyzer = shutil.which("apkanalyzer") or str(
         Path(os.environ["ANDROID_HOME"]) / "cmdline-tools/latest/bin/apkanalyzer")
     manifest(subprocess.check_output([analyzer, "manifest", "print", str(path.resolve())],
@@ -122,13 +176,7 @@ def android(path):
 
 def ios(path):
     require(path.suffix == ".app" and not path.is_symlink(), "مسار المحاكي غير صالح")
-    files = 0
-    for item in path.rglob("*"):
-        check_name(item.relative_to(path).as_posix())
-        require(not item.is_symlink(), "رابط في التطبيق")
-        if not item.is_dir():
-            local_file(item)
-            files += 1
+    files = check_ios_files(path)
     plist = plistlib.loads((path / "Info.plist").read_bytes())
     require(plist["CFBundleIdentifier"] == APP and plist["DTPlatformName"] == "iphonesimulator"
             and not any("UsageDescription" in key for key in plist)

@@ -1,10 +1,11 @@
 """Small synthetic fixtures. No actual credentials, binaries or device needed."""
 import io
+from pathlib import Path
 import json
 import subprocess
 import unittest
 
-from check_package import APP, check_name, manifest, scan
+from check_package import check_stream, expected_effects, check_files, APP, check_name, manifest, scan
 
 
 class Gates(unittest.TestCase):
@@ -15,6 +16,23 @@ class Gates(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(SystemExit):
                 check_name(name)
         check_name('assets/index.android.bundle')
+
+    def test_effects(self):
+        for platform in ("source", "android", "ios"):
+            remaining = expected_effects(platform)
+            self.assertEqual(len(remaining), 4)
+            for name in list(remaining):
+                with self.assertRaises(SystemExit):
+                    check_stream(name, io.BytesIO(b"changed"), remaining)
+                effect = Path(name).stem.split("_")[-1]
+                data = Path("audio/effects", effect + ".wav").read_bytes()
+                check_stream(name, io.BytesIO(data), remaining)
+                for invalid in (name, "../" + name, "extra.wav", "voice.m4a"):
+                    with self.assertRaises(SystemExit):
+                        check_stream(invalid, io.BytesIO(data), remaining)
+            self.assertFalse(remaining)
+            with self.assertRaises(SystemExit):
+                check_files(Path("."), [], platform)
 
     def test_split_pattern(self):
         data = b' ' * (1024*1024-2) + b'ghp_' + b'Z'*32

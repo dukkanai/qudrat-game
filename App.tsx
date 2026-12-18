@@ -1,203 +1,130 @@
-import { Formula, solution } from "./Formula";
 import React, { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ScrollView, StatusBar, View } from "react-native";
+import { ScrollView, StatusBar, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   initial as initialState,
-  bank,
-  current,
-  next,
-  points,
-  Question,
   start,
+  startMistakes,
   State,
   stats,
   submit,
 } from "./engine";
-import { digits as d, letters, speak } from "./reading";
+import { digits as d } from "./reading";
 import { read, write } from "./storage";
-import { Button, colors as c, Figure, Line, Meter, styles as s } from "./ui";
+import { Button, colors as c, Line, styles as s } from "./ui";
+import { Round, skills } from "./Round";
+import { useSound } from "./useSound";
 
-const skills: Record<number, string> = {
-  18: "النسبة المئوية",
-  19: "التغيّر في الأسعار",
-  20: "التناسب الطردي والعكسي",
-};
-type Page = "home" | "skills" | "errors" | "play" | "replace" | "clear";
-function explanation(q: Question, i: number) {
-  return [
-    i === q.answer ? "إجابة صحيحة" : "إجابة غير صحيحة",
-    q.explanations[i],
-    ...(i === q.answer
-      ? []
-      : [
-          "الصواب هو " + letters[q.answer] + "، " + q.choices[q.answer],
-          q.explanations[q.answer],
-        ]),
-  ].join("\n");
-}
-function Play({
-  state,
-  save,
-  reveal,
-}: {
-  state: State;
-  reveal: (y: number) => void;
-  save: (value: State) => void;
-}) {
-  const g = state.game!;
-  const q = current(state);
-  const a = g.choice;
-  const formula = solution(q);
-  const feedback = a === null ? "" : explanation(q, a);
-  useEffect(() => {
-    if (feedback && !g.done)
-      AccessibilityInfo.announceForAccessibility(speak(feedback));
-  }, [feedback, g.done]);
-  if (g.done)
-    return (
-      <View style={s.hero}>
-        <Line color={c.mint} title size={25}>
-          {g.lesson ? "اكتمل التدريب" : "اكتملت الجولة"}
-        </Line>
-        {!g.lesson && (
-          <Line color={c.gold} size={34} bold>
-            {d(g.score) + " من ١٠٠ نقطة"}
-          </Line>
-        )}
-        <Line color="white">
-          {"الإجابات الصحيحة " + d(g.correct) + " من " + d(g.ids.length)}
-        </Line>
-        <Button
-          label={g.lesson ? "تدريب آخر" : "جولة جديدة"}
-          press={() => save(start(state, g.lesson ?? undefined))}
-        />
-      </View>
-    );
-  return (
-    <>
-      <Line title color={c.sea}>
-        {"السؤال " +
-          d(g.index + 1) +
-          " من " +
-          d(g.ids.length) +
-          "   ·   " +
-          skills[q.lesson]}
-      </Line>
-      <Meter ratio={(g.index + Number(a !== null)) / g.ids.length} />
-      {!g.lesson && (
-        <Line size={16}>
-          {"نقاطك " + d(g.score) + " من ١٠٠   ·   قيمة السؤال " + d(points(q))}
-        </Line>
-      )}
-      <Line title size={23}>
-        {q.prompt}
-      </Line>
-      <Figure q={q} />
-      {q.choices.map((x, i) => (
-        <Button
-          key={q.id + i}
-          disabled={a !== null}
-          selected={a === i}
-          tone={
-            a === null
-              ? undefined
-              : i === q.answer
-                ? "yes"
-                : a === i
-                  ? "no"
-                  : undefined
-          }
-          label={
-            letters[i] +
-            "، " +
-            x +
-            (a === i ? "  ·  اختيارك" : "") +
-            (a !== null && i === q.answer ? "  ·  صحيح" : "")
-          }
-          hint={a === null ? "تنشيط الخيار يعتمد الإجابة فورًا" : undefined}
-          press={() => save(submit(state, i))}
-        />
-      ))}
-      {a !== null && (
-        <>
-          <View onLayout={(e) => reveal(e.nativeEvent.layout.y)} style={s.card}>
-            <Line color={a === q.answer ? c.sea : c.wrong} bold>
-              {feedback}
-            </Line>
-            {formula && <Formula expr={formula} />}
-          </View>
-          <Button
-            primary
-            label={
-              g.index + 1 === g.ids.length ? "عرض النتيجة" : "السؤال التالي"
-            }
-            press={() => save(next(state))}
-          />
-        </>
-      )}
-    </>
-  );
-}
+type Page = "home" | "skills" | "play" | "replace" | "clear";
+type Pending = { value: State; answer: boolean };
+const transitionMs = 600;
+
 function Solo() {
   const [state, set] = useState<State>();
   const [page, go] = useState<Page>("home");
   const [error, fail] = useState("");
   const [busy, mark] = useState(false);
+  const [transition, showTransition] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const lock = useRef(false);
-  const pending = useRef<State | null>(null);
+  const latest = useRef<State | undefined>(undefined);
+  const pending = useRef<Pending | undefined>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroll = useRef<ScrollView>(null);
   const [replacement, replace] = useState<State>();
+  const [reset, confirmReset] = useState(false);
+  const sound = useSound();
   const g = state?.game;
   const active = g && !g.done;
+  const flashing = transition && !g?.done;
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [page, g?.index, g?.done, error]);
-  async function persist(value?: State) {
+  }, [page, state?.session, g?.index, g?.done, flashing, error]);
+  useEffect(() => {
+    void persist();
+    return () => clearTimeout(timer.current);
+  }, []);
+  async function persist(value?: State, answer = false) {
     if (lock.current) return;
     lock.current = true;
-    pending.current = value ?? null;
+    pending.current = value ? { value, answer } : undefined;
     mark(true);
     fail("");
-    const timer = setTimeout(
+    const timeout = setTimeout(
       () =>
         fail(
           "طال انتظار التخزين المحلي. إذا استمر الانتظار، أغلق التطبيق وافتحه للتحقق من آخر تقدم محفوظ.",
         ),
       6000,
     );
+    let saved: State;
     try {
       if (value) {
         await write(value);
-        replace(undefined);
-        pending.current = null;
-        set(value);
-        go(value.game ? "play" : "home");
-      } else set(await read());
-      fail("");
+        saved = value;
+      } else saved = await read();
     } catch {
       fail(
         value
           ? "تعذر حفظ التقدم. أعد المحاولة لإكمال الحفظ."
           : "تعذرت قراءة التقدم المحفوظ. أعد المحاولة أو ابدأ من جديد بعد مسح البيانات.",
       );
-    } finally {
-      clearTimeout(timer);
       lock.current = false;
+      return;
+    } finally {
+      clearTimeout(timeout);
       mark(false);
     }
+    pending.current = undefined;
+    latest.current = saved;
+    set(saved);
+    replace(undefined);
+    fail("");
+    go(value && saved.game ? "play" : "home");
+    setAdvanced(answer && !saved.game?.done);
+    if (!answer) {
+      lock.current = false;
+      return;
+    }
+    // Storage already contains the next question or terminal result.
+    // Keep the tap target locked until the first gesture has finished.
+    showTransition(true);
+    timer.current = setTimeout(() => {
+      lock.current = false;
+      showTransition(false);
+    }, transitionMs);
+    sound.feedback(!saved.game!.done || saved.game!.won, saved.game!.done);
   }
-  useEffect(() => {
-    void persist();
-  }, []);
-  function begin(lesson?: number, id?: string) {
-    const value = start(state!, lesson, id);
+  function begin(lesson?: number | "mistakes") {
+    if (lock.current || state !== latest.current) return;
+    const value =
+      lesson === "mistakes" ? startMistakes(state!) : start(state!, lesson);
+    if (value === state) return;
+    sound.stop();
     if (active) {
       replace(value);
       go("replace");
     } else void persist(value);
   }
-  const [reset, confirmReset] = useState(false);
+  function answer(choice: number, id: string) {
+    if (lock.current || !state || state !== latest.current) return;
+    const value = submit(state, choice, id);
+    if (value !== state) void persist(value, true);
+  }
+  const disabled = busy || transition;
+  const mute = (
+    <>
+      <Button
+        label={sound.muted ? "تشغيل المؤثرات" : "كتم المؤثرات"}
+        disabled={sound.muted === null || flashing}
+        press={sound.toggle}
+      />
+      {sound.reader && (
+        <Line size={16}>تتوقف المؤثرات تلقائيًا أثناء استخدام قارئ الشاشة.</Line>
+      )}
+      {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
+    </>
+  );
   return (
     <ScrollView ref={scroll} contentContainerStyle={s.body}>
       {error ? (
@@ -210,7 +137,9 @@ function Solo() {
               <Button
                 primary
                 label="إعادة المحاولة"
-                press={() => persist(pending.current ?? undefined)}
+                press={() =>
+                  persist(pending.current?.value, pending.current?.answer)
+                }
               />
               {!state && (
                 <Button
@@ -244,15 +173,22 @@ function Solo() {
                   {"أفضل جولة   " + d(state.best) + " من ١٠٠"}
                 </Line>
                 <Line color="white">
-                  ١٥ سؤالًا بلا مؤقّت. نقاط اللعبة لا تعبّر عن درجة اختبار القدرات.
+                  ١٥ سؤالًا بلا مؤقّت. أول خطأ ينهي الجولة. اجمع ١٠٠ نقطة لتفوز!
                 </Line>
-                {active && (
-                  <Button hero label="متابعة اللعب" press={() => go("play")} />
+                {g && (
+                  <Button
+                    hero
+                    label={active ? "متابعة اللعب" : "آخر نتيجة"}
+                    press={() => {
+                      setAdvanced(false);
+                      go("play");
+                    }}
+                  />
                 )}
                 <Button label="ابدأ جولة المئة" press={() => begin()} />
               </View>
               <Line title size={23}>
-                مسار التدريب
+                اختر تحدّيك
               </Line>
               <Button
                 primary
@@ -260,11 +196,19 @@ function Solo() {
                 press={() => go("skills")}
               />
               <Button
-                label={"دفتر أخطائي   ·   " + d(state.errors.length)}
-                press={() => go("errors")}
+                label="تحدّي أخطائي"
+                disabled={state.errors.length === 0}
+                press={() => begin("mistakes")}
               />
               <Line size={16} color={c.muted}>
-                يُحفظ تقدّمك على هذا الجهاز. ضغطة واحدة تعتمد إجابتك.
+                {state.errors.length
+                  ? "١٥ سؤالًا تبدأ بأخطائك في كل مستوى وتكتمل بأسئلة قريبة منها."
+                  : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
+              </Line>
+              {mute}
+              <Line size={16} color={c.muted}>
+                ضغطة واحدة تعتمد إجابتك. تُحفظ نقاط اللعبة على جهازك ولا تعبّر عن
+                درجة اختبار القدرات.
               </Line>
               <Button label="مسح تقدّمي" press={() => go("clear")} />
             </>
@@ -296,11 +240,39 @@ function Solo() {
             </>
           )}
           {page === "play" && g && (
-            <Play
-              reveal={(y) => scroll.current?.scrollTo({ y, animated: false })}
-              state={state}
-              save={persist}
-            />
+            <>
+              {flashing ? (
+                <View
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                  style={[s.hero, { backgroundColor: c.sea }]}
+                >
+                  <Line title size={29} color="white">
+                    إجابة صحيحة!
+                  </Line>
+                  <Line bold color={c.gold}>
+                    {g.lesson
+                      ? "الإجابات الصحيحة " + d(g.correct)
+                      : d(g.score) + " من ١٠٠ نقطة"}
+                  </Line>
+                </View>
+              ) : (
+                <Round
+                  key={state.session + "-" + g.index + "-" + g.done}
+                  state={state}
+                  advanced={advanced}
+                  answer={answer}
+                  disabled={disabled}
+                  replay={() =>
+                    begin(
+                      g.mode === "mistakes"
+                        ? "mistakes"
+                        : (g.lesson ?? undefined),
+                    )
+                  }
+                />
+              )}
+            </>
           )}
           {page === "skills" && (
             <>
@@ -308,8 +280,9 @@ function Solo() {
                 تقدّمي في المهارات
               </Line>
               <Line>
-                تدرّب على خمسة أسئلة. يعتمد الإتقان على حل ستة أسئلة جديدة من أول
-                محاولة في جلستين على الأقل.
+                أجب عن خمسة أسئلة متتالية لتفوز. أول خطأ ينهي التحدّي. يعتمد
+                الإتقان على حل ستة أسئلة جديدة من أول محاولة في جلستين على
+                الأقل.
               </Line>
               {Object.keys(skills)
                 .map(Number)
@@ -336,35 +309,19 @@ function Solo() {
                 })}
             </>
           )}
-          {page === "errors" && (
-            <>
-              <Line title size={26}>
-                دفتر أخطائي
-              </Line>
-              {!state.errors.length && <Line>لا توجد أخطاء حتى الآن.</Line>}
-              {state.errors.map(({ id, choice }) => {
-                const q = bank.find((x) => x.id === id)!;
-                return (
-                  <View style={s.card} key={id}>
-                    <Line bold>{q.prompt}</Line>
-                    <Figure q={q} />
-                    <Line color={c.wrong}>
-                      {"اختيارك " + letters[choice] + "، " + q.choices[choice]}
-                    </Line>
-                    <Line>{explanation(q, choice)}</Line>
-                    <Button
-                      primary
-                      label="جرّب سؤالًا مختلفًا"
-                      press={() => begin(q.lesson, id)}
-                    />
-                  </View>
-                );
-              })}
-            </>
-          )}
           {page !== "home" && (
-            <Button label="الرئيسية" press={() => go("home")} />
+            <Button
+              disabled={disabled}
+              label="الرئيسية"
+              press={() => {
+                if (!lock.current) {
+                  sound.stop();
+                  go("home");
+                }
+              }}
+            />
           )}
+          {page === "play" && mute}
           {busy && <Line>جارٍ الحفظ</Line>}
         </View>
       )}
@@ -382,7 +339,7 @@ class Boundary extends React.Component<
   render() {
     return this.state.failed ? (
       <View style={s.body}>
-        <Line>تعذر عرض التدريب.</Line>
+        <Line>تعذر عرض اللعبة.</Line>
         <Button
           label="إعادة المحاولة"
           press={() => this.setState({ failed: false })}

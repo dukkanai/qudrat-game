@@ -6,10 +6,19 @@ import {
   screen,
 } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import App from "./App";
+import { registerRootComponent } from "expo";
+import "./index";
+import { playEffect } from "./effects";
+jest.mock("expo", () => ({ registerRootComponent: jest.fn() }));
+jest.mock("./effects", () => ({
+  playEffect: jest.fn(),
+  stopEffects: jest.fn(),
+}));
+const App = jest.mocked(registerRootComponent).mock
+  .calls[0][0] as React.ComponentType;
 import { bank, current, initial, start } from "./engine";
 import { read, write } from "./storage";
-import { alternative } from "./reading";
+import { alternative, speak } from "./reading";
 
 jest.mock("react-native-safe-area-context", () => ({
   SafeAreaView: require("react-native").View,
@@ -30,9 +39,33 @@ import {
 void [AccessibilityInfo, Pressable, ScrollView, StatusBar, Text, View];
 
 beforeEach(async () => {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+  jest
+    .spyOn(AccessibilityInfo, "isScreenReaderEnabled")
+    .mockResolvedValue(false);
+  jest
+    .spyOn(AccessibilityInfo, "announceForAccessibility")
+    .mockImplementation(() => {});
   await AsyncStorage.clear();
   jest.clearAllMocks();
 });
+afterEach(() => {
+  jest.restoreAllMocks();
+  jest.useRealTimers();
+});
+async function tick(ms = 650) {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
+async function pressOption(i: number) {
+  const button = screen.getAllByRole("button")[i];
+  await act(async () => {
+    fireEvent.press(button);
+  });
+  expect(screen.queryByText("السؤال التالي")).toBeNull();
+  expect(screen.queryByText("عرض النتيجة")).toBeNull();
+}
 const tap = async (text: string) => {
   const node = screen.getByText(text);
   await act(async () => {
@@ -82,7 +115,8 @@ test("مرور التركيز لا يعتمد والتنشيط المتعمد ي
   expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
   expect((await read()).game).toMatchObject({
     answers: [q.answer],
-    choice: q.answer,
+    choice: null,
+    index: 1,
     score: 4,
     correct: 1,
   });
@@ -108,62 +142,89 @@ test.each([true, false])(
       fireEvent.press(options[first]);
       fireEvent.press(options[hit ? wrong : q.answer]);
     });
-    expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
-    expect(await read()).toEqual(state);
-    await act(async () => {
-      release();
-    });
+    try {
+      expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+      expect(await read()).toEqual(state);
+      expect(playEffect).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        release();
+      });
+    }
     const saved = await read();
     expect(saved.game).toMatchObject({
       answers: [first],
-      choice: first,
+      choice: hit ? null : first,
       score: hit ? 4 : 0,
       correct: hit ? 1 : 0,
     });
     expect(saved.history[q.id].attempts).toBe(1);
+    if (hit) {
+      expect(
+        screen.getByText("إجابة صحيحة!", { includeHiddenElements: true }),
+      ).toBeTruthy();
+      expect(screen.queryByText("إجابة صحيحة!")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "كتم المؤثرات" }),
+      ).toBeDisabled();
+      expect(screen.queryByText(current(saved).prompt)).toBeNull();
+    } else {
+      expect(screen.getByText("خسرت الجولة")).toBeTruthy();
+      expect(screen.getByText(q.explanations[first])).toBeTruthy();
+      expect(screen.getByText(q.explanations[q.answer])).toBeTruthy();
+    }
     await screen.unmountAsync();
     await renderAsync(<App />);
-    await tap("متابعة اللعب");
-    expect(
-      screen.getByText(hit ? /^إجابة صحيحة/ : /^إجابة غير صحيحة/).props
-        .children,
-    ).toContain(q.explanations[first]);
-    const restored = screen.getAllByRole("button").slice(0, 4);
-    for (const button of restored) {
-      expect(button).toBeDisabled();
-      fireEvent.press(button);
-    }
+    await tap(hit ? "متابعة اللعب" : "آخر نتيجة");
+    await tick();
+    expect(screen.getByText(current(saved).prompt)).toBeTruthy();
+    if (!hit) expect(screen.getByText(q.explanations[first])).toBeTruthy();
     expect(await read()).toEqual(saved);
     expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
-    await tap("السؤال التالي");
-    expect((await read()).game).toMatchObject({
-      index: 1,
-      answers: [first],
-      score: hit ? 4 : 0,
-    });
+    expect(playEffect).toHaveBeenCalledTimes(1);
+    arabic();
   },
 );
-test("استعادة الخطأ ودفتر المراجعة بسؤال مختلف", async () => {
-  const { q, options } = await round();
-  const i = (q.answer + 1) % 4;
-  await act(async () => {
-    fireEvent.press(options[i]);
-  });
-  await screen.unmountAsync();
+test("تحدّي الأخطاء مغلق ثم يقدّم خطأ الجولة أولًا ويخسر من أول خطأ", async () => {
   await renderAsync(<App />);
-  await tap("متابعة اللعب");
-  expect(screen.getByText(/إجابة غير صحيحة/).props.children).toContain(
-    q.explanations[i],
-  );
-  arabic();
-  await tap("السؤال التالي");
-  expect((await read()).game!.index).toBe(1);
+  const locked = screen.getByRole("button", { name: "تحدّي أخطائي" });
+  expect(locked).toBeDisabled();
+  fireEvent.press(locked);
+  expect((await read()).session).toBe(0);
+  await tap("ابدأ جولة المئة");
+  const first = current(await read());
+  await pressOption(first.answer);
+  await tick();
+  const q = current(await read());
+  await pressOption((q.answer + 1) % 4);
+  expect(screen.getByText("٤ من ١٠٠ نقطة")).toBeTruthy();
+  await tick();
+  expect(jest.mocked(playEffect).mock.calls.flat()).toEqual([
+    "correct",
+    "wrong",
+    "loss",
+  ]);
   await tap("الرئيسية");
-  await tap("دفتر أخطائي   ·   ١");
-  arabic();
-  await tap("جرّب سؤالًا مختلفًا");
-  await tap("إنهاء الحالي والبدء");
-  expect(current(await read()).id).not.toBe(q.id);
+  await tap("تحدّي أخطائي");
+  const review = await read();
+  expect(review.game!.mode).toBe("mistakes");
+  expect(new Set(review.game!.ids).size).toBe(15);
+  expect(current(review).id).toBe(q.id);
+  expect(screen.queryByText(q.explanations[q.answer])).toBeNull();
+  const wrong = (q.answer + 2) % 4;
+  await pressOption(wrong);
+  expect((await read()).errors).toContainEqual({ id: q.id, choice: wrong });
+  expect(screen.getByText(q.explanations[wrong])).toBeTruthy();
+  await tick();
+  await tap("أعد تحدّي أخطائي");
+  for (let i = 0; i < 15; i++) {
+    const state = await read();
+    expect(state.game!.index).toBe(i);
+    await pressOption(current(state).answer);
+    await tick();
+  }
+  expect(screen.getByText("فزت بالجولة!")).toBeTruthy();
+  expect((await read()).game!.score).toBe(100);
 });
 test("إعادة محاولة الحفظ تحتفظ بالإجابة", async () => {
   await renderAsync(<App />);
@@ -183,7 +244,13 @@ test.each(bank.map((q) => [q.id, q] as const))(
   "عرض السؤال والحل بالعربية %s",
   async (_, q) => {
     const s = start(initial(), q.lesson);
-    s.game!.ids = [q.id];
+    s.game!.ids = [
+      q.id,
+      ...bank
+        .filter((x) => x.lesson === q.lesson && x.id !== q.id)
+        .slice(0, 4)
+        .map((x) => x.id),
+    ];
     s.history = { [q.id]: { attempts: 0, correct: 0, firstSuccess: 0 } };
     await write(s);
     await renderAsync(<App />);
@@ -191,11 +258,12 @@ test.each(bank.map((q) => [q.id, q] as const))(
     expect(screen.getByText(q.prompt)).toBeTruthy();
     if (q.visual) expect(screen.getByText(alternative(q))).toBeTruthy();
     arabic();
-    await act(async () => {
-      fireEvent.press(screen.getAllByRole("button")[q.answer]);
-    });
-    arabic();
-    await tap("عرض النتيجة");
+    const wrong = (q.answer + 1) % 4;
+    await pressOption(wrong);
+    expect(screen.getByText("خسرت الجولة")).toBeTruthy();
+    expect(screen.getByText(q.explanations[wrong])).toBeTruthy();
+    expect(screen.getByText(q.explanations[q.answer])).toBeTruthy();
+    expect((await read()).game!.done).toBe(true);
     arabic();
   },
 );
@@ -219,9 +287,77 @@ test("جولة كاملة عبر الواجهة وحفظ النتيجة", async 
     await act(async () => {
       fireEvent.press(screen.getAllByRole("button")[q.answer]);
     });
-    await tap(j === 14 ? "عرض النتيجة" : "السؤال التالي");
+    expect(screen.queryByText("السؤال التالي")).toBeNull();
+    if (j < 14)
+      expect(
+        screen.getByText("إجابة صحيحة!", { includeHiddenElements: true }),
+      ).toBeTruthy();
+    await tick();
   }
   expect(screen.getByText("١٠٠ من ١٠٠ نقطة")).toBeTruthy();
   expect((await read()).best).toBe(100);
+  expect(screen.getByText("فزت بالجولة!")).toBeTruthy();
+  expect(jest.mocked(playEffect).mock.calls.flat()).toEqual([
+    ...Array(15).fill("correct"),
+    "win",
+  ]);
   arabic();
+});
+test("كتم المؤثرات محفوظ ولا يمنع الفوز في خمسة أسئلة", async () => {
+  await renderAsync(<App />);
+  await tap("كتم المؤثرات");
+  await screen.unmountAsync();
+  await renderAsync(<App />);
+  expect(screen.getByText("تشغيل المؤثرات")).toBeTruthy();
+  await tap("العب على مهارة");
+  await tap("النسبة المئوية");
+  for (let i = 0; i < 5; i++) {
+    const q = current(await read());
+    await pressOption(q.answer);
+    await tick();
+  }
+  expect((await read()).game).toMatchObject({
+    won: true,
+    correct: 5,
+    score: 0,
+  });
+  expect(screen.getByText("فزت بالجولة!")).toBeTruthy();
+  expect(playEffect).not.toHaveBeenCalled();
+});
+test("إعلان السؤال الجديد والنتيجة دون صوت مزاحم أو اعتماد بالتركيز", async () => {
+  jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockResolvedValue(true);
+  const focus = jest
+    .spyOn(AccessibilityInfo, "sendAccessibilityEvent")
+    .mockImplementation(() => {});
+  const { q } = await round();
+  await tick(32);
+  focus.mockClear();
+  await pressOption(q.answer);
+  await tick();
+  await tick(32);
+  const next = current(await read());
+  expect(focus).toHaveBeenCalledWith(expect.anything(), "focus");
+  expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toContain(
+    "إجابة صحيحة.",
+  );
+  focus.mockClear();
+  expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toContain(
+    speak(next.prompt),
+  );
+  expect(screen.getByText(next.prompt)).toBeTruthy();
+  await pressOption((next.answer + 1) % 4);
+  await tick();
+  expect(focus).toHaveBeenCalledWith(expect.anything(), "focus");
+  expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toContain(
+    "خسرت الجولة",
+  );
+  focus.mockClear();
+  expect(playEffect).not.toHaveBeenCalled();
+});
+test("الكتم أثناء عرض النتيجة يلغي صوت الخسارة المعلّق", async () => {
+  const { q } = await round();
+  await pressOption((q.answer + 1) % 4);
+  await tap("كتم المؤثرات");
+  await tick();
+  expect(jest.mocked(playEffect).mock.calls.flat()).toEqual(["wrong"]);
 });

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sys
 
-from check_package import local_file, require
+from check_package import EFFECTS, local_file, require
 
 watched = {'glob', 'minimatch', 'postcss', 'tar', 'image-size', 'zod',
            'multitars', 'test-exclude', 'chromium-edge-launcher'}
@@ -14,6 +14,15 @@ for platform in ('android', 'ios'):
     bundle = (root / metadata[platform]['bundle']).resolve()
     require(bundle.is_relative_to(root) and bundle.suffix == '.hbc', 'Missing Hermes bundle')
     local_file(bundle)
+    assets = metadata[platform]["assets"]
+    digests = []
+    for entry in assets:
+        path = (root / entry["path"]).resolve()
+        require(path.is_relative_to(root) and entry["ext"] == "wav"
+                and path.stat().st_size <= 24000, "Unexpected mobile asset")
+        digests.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    require(sorted(digests) == sorted(EFFECTS.values()), "Missing or unexpected effects")
+    print(platform, "verified local effects", len(digests))
     mapping = bundle.with_suffix('.hbc.map')
     sources = json.loads(mapping.read_bytes())['sources']
     require(any(s.endswith('/App.tsx') for s in sources) and

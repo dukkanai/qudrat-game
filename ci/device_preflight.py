@@ -70,11 +70,7 @@ def prepare_project(config, original, old_id, icon):
 def verify(path):
     gate.require(path.is_dir() and path.suffix == ".app" and not path.is_symlink(),
                  "Expected one unsigned device app")
-    for item in path.rglob("*"):
-        gate.check_name(item.relative_to(path).as_posix())
-        gate.require(not item.is_symlink(), "Unexpected link in device build")
-        if not item.is_dir():
-            gate.local_file(item)
+    gate.check_ios_files(path)
     info = plistlib.loads((path / "Info.plist").read_bytes())
     gate.require(info["CFBundleIdentifier"] == APP_ID
                  and info["DTPlatformName"] == "iphoneos"

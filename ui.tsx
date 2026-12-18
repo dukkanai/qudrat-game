@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { alternative, digits, speak } from "./reading";
 import type { Question } from "./engine";
@@ -99,6 +99,7 @@ export function Button({
   disabled?: boolean;
   hint?: string;
 }) {
+  const [focused, focus] = useState(false);
   const bg = hero
     ? colors.mint
     : tone === "no"
@@ -115,12 +116,20 @@ export function Button({
       accessibilityHint={hint}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
+      focusable={!disabled}
+      onFocus={() => focus(true)}
+      onBlur={() => focus(false)}
       onPress={press}
       style={({ pressed }) => [
         styles.button,
         {
           backgroundColor: bg,
           borderColor: bg === "white" ? "#657A93" : bg,
+          ...(focused && {
+            outlineWidth: 3,
+            outlineOffset: 2,
+            outlineColor: "#A36C00",
+          }),
           transform: [{ scale: pressed ? 0.98 : 1 }],
         },
       ]}

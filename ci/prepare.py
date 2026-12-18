@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 from xml.etree import ElementTree
 
-from check_package import APP, check_name, require
+from check_package import APP, BLOCKED, check_name, require
 
 platform = sys.argv[1]
 require(platform in ('ios', 'android') and not Path(platform).exists(),
@@ -48,7 +48,10 @@ if platform == 'android':
     removed = {x.get('{http://schemas.android.com/apk/res/android}name')
                for x in root.findall('uses-permission')
                if x.get('{http://schemas.android.com/tools}node') == 'remove'}
-    require({'android.permission.INTERNET', 'android.permission.VIBRATE'} <= removed,
+    require({'android.permission.' + p for p in BLOCKED} <= removed
+            and not root.findall('application/service')
+            and all(x.get('{http://schemas.android.com/tools}node') == 'remove'
+                    for x in root.getroot() if x.tag.startswith('uses-permission')),
             'Permission removal missing')
 else:
     # Expo SDK 55 reads this before CocoaPods selects the React Native libraries.
@@ -60,6 +63,7 @@ else:
     project, = Path('ios').glob('*.xcodeproj')
     info = plistlib.loads((project.parent / project.stem / 'Info.plist').read_bytes())
     require(not any('UsageDescription' in key for key in info)
+            and not info.get('UIBackgroundModes')
             and APP in (project / 'project.pbxproj').read_text()
             and (project / 'xcshareddata/xcschemes' / (project.stem+'.xcscheme')).is_file(),
             'Unexpected simulator project')
