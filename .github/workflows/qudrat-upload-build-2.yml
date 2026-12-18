@@ -57,7 +57,7 @@ jobs:
           apps=("$evidence"/Payload/*.app)
           test "${#apps[@]}" -eq 1
           codesign --verify --deep --strict "${apps[0]}"
-          codesign -d --entitlements - "${apps[0]}" > "$evidence/app-entitlements.plist"
+          codesign -d --entitlements :- "${apps[0]}" > "$evidence/app-entitlements.plist"
           security cms -D -i "${apps[0]}/embedded.mobileprovision" > "$evidence/profile.plist"
           python3 - "$evidence" <<'PY'
           import sys,plistlib
