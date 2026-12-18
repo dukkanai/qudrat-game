@@ -1,0 +1,166 @@
+name: Sign Qudrat build 3 for internal TestFlight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qudrat-private-signing
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: github.repository == 'dukkanai/qudrat-game' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: qudrat-testflight
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '6bdb68695b0b3ffcf8246138b7fbc3b538e5c998'
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: |
+          set -euo pipefail
+          python3 -B ci/test_checks.py
+          npm run check
+          export COCOAPODS_DISABLE_STATS=true
+          python3 -B -c 'import sys; sys.path.insert(0,"ci"); import device_preflight as d; d.prepare()'
+          (cd ios && pod install)
+      - name: Sign and validate the app for internal testing
+        env:
+          BUNDLE: ${{ secrets.QUDRAT_TEMP_SIGNING_B3 }}
+          TEAM_ID: 9G7GPBG7FB
+          APP_ID: com.qudratgame.app
+        run: |
+          set -euo pipefail
+          umask 077
+          export W=$(mktemp -d "$RUNNER_TEMP/qudrat-signing.XXXXXXXX")
+          profile_dir="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          legacy_dir="$HOME/Library/MobileDevice/Provisioning Profiles"
+          kc="$W/qudrat.keychain-db"
+          profile_id=''
+          cleanup() {
+            if [[ -n "$profile_id" ]]; then
+              rm -f "$profile_dir/$profile_id.mobileprovision" "$legacy_dir/$profile_id.mobileprovision"
+            fi
+            security delete-keychain "$kc" >/dev/null 2>&1 || true
+            rm -rf -- "$W"
+          }
+          trap cleanup EXIT
+          python3 - <<'PY'
+          import base64,json,os
+          from pathlib import Path
+          w=Path(os.environ["W"])
+          s=json.loads(os.environ["BUNDLE"])
+          for k in ("p12","profile"):
+              (w/("signing.p12" if k=="p12" else k)).write_bytes(base64.b64decode(s[k],validate=True))
+          (w/"password").write_text(s["password"])
+          PY
+          unset BUNDLE
+          security cms -D -i "$W/profile" > "$W/profile.plist"
+          profile_id=$(python3 - <<'PY'
+          import os,plistlib,re
+          from pathlib import Path
+          p=plistlib.loads((Path(os.environ["W"])/"profile.plist").read_bytes())
+          e=p["Entitlements"]
+          assert e["application-identifier"]==os.environ["TEAM_ID"]+"."+os.environ["APP_ID"]
+          assert e["get-task-allow"] is False and not p.get("ProvisionedDevices") and not p.get("ProvisionsAllDevices")
+          assert re.fullmatch(r"[0-9a-fA-F-]{36}",p["UUID"])
+          print(p["UUID"])
+          PY
+          )
+          mkdir -p "$profile_dir" "$legacy_dir"
+          cp "$W/profile" "$profile_dir/$profile_id.mobileprovision"
+          cp "$W/profile" "$legacy_dir/$profile_id.mobileprovision"
+          kcpass=$(openssl rand -hex 32)
+          security create-keychain -p "$kcpass" "$kc"
+          security set-keychain-settings -lut 5400 "$kc"
+          security unlock-keychain -p "$kcpass" "$kc"
+          security list-keychains -d user -s "$kc" "$HOME/Library/Keychains/login.keychain-db"
+          security import "$W/signing.p12" -f pkcs12 -k "$kc" -P "$(cat "$W/password")" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kcpass" "$kc" >/dev/null
+          security find-identity -v -p codesigning "$kc" | grep 'Apple Distribution:' >/dev/null
+          export PROFILE_ID="$profile_id"
+          project=(ios/*.xcodeproj)
+          test "${#project[@]}" = 1
+          export PROJECT="${project[0]}"
+          ruby -rxcodeproj - <<'RB'
+          p=Xcodeproj::Project.open(ENV.fetch("PROJECT"))
+          apps=p.targets.select{|t| t.product_type=="com.apple.product-type.application"}
+          abort "unexpected app targets" unless apps.length==1
+          configs=apps.first.build_configurations.select{|c| c.name=="Release"}
+          abort "unexpected release configurations" unless configs.length==1
+          s=configs.first.build_settings
+          abort "wrong identifier" unless s["PRODUCT_BUNDLE_IDENTIFIER"]==ENV.fetch("APP_ID")
+          s["CODE_SIGN_STYLE"]="Manual"
+          s["DEVELOPMENT_TEAM"]=ENV.fetch("TEAM_ID")
+          s["CODE_SIGN_IDENTITY"]="Apple Distribution"
+          s["PROVISIONING_PROFILE_SPECIFIER"]=ENV.fetch("PROFILE_ID")
+          p.save
+          RB
+          scheme=$(basename "$PROJECT" .xcodeproj)
+          xcodebuild -workspace "ios/$scheme.xcworkspace" -scheme "$scheme" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -jobs 3 -archivePath "$W/Qudrat.xcarchive" archive
+          python3 - <<'PY'
+          import os,plistlib
+          from pathlib import Path
+          (Path(os.environ["W"])/"export.plist").write_bytes(plistlib.dumps({
+            "method":"app-store-connect","destination":"export","signingStyle":"manual",
+            "teamID":os.environ["TEAM_ID"],"signingCertificate":"Apple Distribution",
+            "provisioningProfiles":{os.environ["APP_ID"]:os.environ["PROFILE_ID"]},
+            "manageAppVersionAndBuildNumber":False,"uploadSymbols":False,
+            "testFlightInternalTestingOnly":True,
+          }))
+          PY
+          xcodebuild -exportArchive -archivePath "$W/Qudrat.xcarchive" -exportOptionsPlist "$W/export.plist" -exportPath "$W/export"
+          ipas=("$W/export/"*.ipa)
+          test "${#ipas[@]}" = 1
+          test -f "${ipas[0]}"
+          mkdir "$W/unpack"
+          /usr/bin/ditto -x -k "${ipas[0]}" "$W/unpack"
+          apps=("$W/unpack/Payload/"*.app)
+          test "${#apps[@]}" = 1
+          export APP="${apps[0]}"
+          codesign --verify --deep --strict "$APP"
+          codesign -d --entitlements :- "$APP" > "$W/app-entitlements.plist"
+          security cms -D -i "$APP/embedded.mobileprovision" > "$W/embedded.plist"
+          python3 - <<'PY'
+          import os,plistlib,sys
+          from pathlib import Path
+          sys.path.insert(0,"ci")
+          import check_package as gate
+          p=Path(os.environ["APP"])
+          w=Path(os.environ["W"])
+          e=plistlib.loads((w/"app-entitlements.plist").read_bytes())
+          embedded=plistlib.loads((w/"embedded.plist").read_bytes())
+          info=plistlib.loads((p/"Info.plist").read_bytes())
+          app_id=os.environ["APP_ID"]
+          assert embedded["UUID"]==os.environ["PROFILE_ID"]
+          assert info["CFBundleIdentifier"]==app_id and info["DTPlatformName"]=="iphoneos"
+          assert info["CFBundleVersion"]=="3" and info["ITSAppUsesNonExemptEncryption"] is False and (p/"main.jsbundle").is_file()
+          assert e["application-identifier"]==os.environ["TEAM_ID"]+"."+app_id and e.get("get-task-allow",False) is False
+          assert not set(e)&{"aps-environment","com.apple.developer.healthkit","com.apple.developer.associated-domains"}
+          assert not any("UsageDescription" in k for k in info) and not info.get("UIBackgroundModes")
+          assert not info.get("NSAppTransportSecurity",{}).get("NSAllowsArbitraryLoads")
+          def signed_inventory(p):
+              def paths():
+                  for i in p.rglob("*"):
+                      gate.require(not i.is_symlink(), "رابط في التطبيق")
+                      name = i.relative_to(p)
+                      if name.as_posix() == "embedded.mobileprovision" or "_CodeSignature" in name.parts:
+                          continue
+                      yield name.as_posix()
+              return gate.check_files(p, paths(), "ios")
+          print("Verified signed iOS inventory:", signed_inventory(p))
+          PY
+          cp "${ipas[0]}" "$RUNNER_TEMP/qudrat-internal.ipa"
+          shasum -a 256 "$RUNNER_TEMP/qudrat-internal.ipa"
+      - name: Upload only verified Build 3 to internal TestFlight
+        env:
+          APPLE_UPLOAD_PASSWORD: ${{ secrets.QUDRAT_UPLOAD_PASSWORD_B3 }}
+        run: |
+          set -euo pipefail
+          test -n "$APPLE_UPLOAD_PASSWORD"
+          trap 'rm -f -- "$RUNNER_TEMP/qudrat-internal.ipa"' EXIT
+          xcrun altool --upload-app -f "$RUNNER_TEMP/qudrat-internal.ipa" -t ios -u sheglawy@gmail.com -p @env:APPLE_UPLOAD_PASSWORD --output-format json
