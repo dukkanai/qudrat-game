@@ -1,22 +1,90 @@
-name: Solo offline checks
-on: workflow_dispatch
+name: Solo unsigned native verification
+on:
+  # No run for main, mvp/solo, PRs or ordinary tags.
+  push:
+    tags: ['solo-unsigned-*']
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full reviewed commit SHA
+        type: string
+        required: true
 permissions:
   contents: read
+concurrency:
+  group: solo-unsigned-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  EXPO_OFFLINE: '1'
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_NO_DOTENV: '1'
+  NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+  NPM_CONFIG_AUDIT: 'false'
+  NPM_CONFIG_FUND: 'false'
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      EXPO_OFFLINE: '1'
-      EXPO_NO_TELEMETRY: '1'
-      EXPO_NO_DOTENV: '1'
+    if: >-
+      (github.event_name == 'push' && github.event.created && !github.event.deleted &&
+      github.ref_name == format('solo-unsigned-{0}', github.sha)) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/mvp/solo' &&
+      inputs.commit == github.sha)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B ci/check_package.py source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: python3 -B ci/test_checks.py
+      - run: npm run check
+      - run: npm test -- --no-cache
+      - run: npm run bundle
+  advisories:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.19.0'
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run check
-      - run: npm run bundle
+      - name: Compare lockfile locally with the public npm OSV database
+        run: |
+          curl -fsS --proto '=https' --max-time 120 --max-filesize 536870912 \
+            https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip -o "$RUNNER_TEMP/osv.zip"
+          sha256sum "$RUNNER_TEMP/osv.zip"
+          python3 -B ci/advisories.py "$RUNNER_TEMP/osv.zip"
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+            minutes: 35
+          - platform: ios
+            runner: macos-15
+            minutes: 45
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 -B ci/check_package.py source
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: bash ci/native.sh "${{ matrix.platform }}"
