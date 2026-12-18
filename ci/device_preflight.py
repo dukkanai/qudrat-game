@@ -14,14 +14,46 @@ APP_ID = "com.qudratgame.app"
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
+def make_icon(path):
+    """Draw an original opaque 1024px icon: a rising score ladder."""
+    import struct
+    import zlib
+
+    width = 1024
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff))
+    raw = bytearray()
+    for y in range(width):
+        row = bytearray(bytes((14 + y//110, 29 + y//72, 68 + y//60)) * width)
+        for x1, x2, top, color in ((235, 385, 620, (77, 184, 251)),
+                                  (434, 584, 453, (87, 214, 235)),
+                                  (633, 783, 285, (90, 240, 171))):
+            if top <= y < 769:
+                row[x1*3:x2*3] = bytes(color) * (x2-x1)
+        raw.extend(b"\0" + row)
+    path.write_bytes(bytes.fromhex("89504e470d0a1a0a")
+                     + chunk(b"IHDR", struct.pack(">IIBBBBB", width, width, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(raw, 9))
+                     + chunk(b"IEND", b""))
+
+
 def prepare():
     gate.source()  # Require the original tracked-file, dependency and privacy gate first.
     config = Path("app.json")
     original = config.read_bytes()
     old_id = gate.APP
+    with tempfile.TemporaryDirectory(prefix="qudrat-icon-", dir=".") as tmp:
+        icon = Path(tmp) / "icon.png"
+        make_icon(icon)
+        prepare_project(config, original, old_id, icon)
+
+
+def prepare_project(config, original, old_id, icon):
     try:
         data = json.loads(original)
         data["expo"]["ios"]["bundleIdentifier"] = APP_ID
+        data["expo"]["ios"]["icon"] = str(icon)
         config.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
         gate.APP = APP_ID
         import sys
