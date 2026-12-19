@@ -71,7 +71,8 @@ export function useSound() {
       playEffect(name);
   }
   function feedback(hit: boolean, done: boolean) {
-    if (!allowed.current || !foreground.current) return;
+    clearTimeout(timer.current);
+    if (!mounted.current || !allowed.current || !foreground.current) return;
     cue(hit ? "correct" : "wrong");
     if (done) timer.current = setTimeout(() => cue(hit ? "win" : "loss"), 280);
   }

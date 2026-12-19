@@ -68,11 +68,16 @@ function glyph(t: string, size = 21) {
     </Text>
   );
 }
+// Keep unary signs, digits and comparisons isolated. Flow the actual
+// arithmetic from the right without reversing the expression tree.
 function row(...children: React.ReactNode[]) {
+  return layout("ltr", ...children);
+}
+function layout(direction: "ltr" | "rtl", ...children: React.ReactNode[]) {
   return (
     <View
       style={{
-        direction: "ltr",
+        direction,
         flexDirection: "row",
         alignItems: "center",
         gap: 4,
@@ -120,7 +125,7 @@ function draw(e: Expr): React.ReactNode {
         </View>
       );
     default:
-      return row(a, glyph(op), draw(y));
+      return layout(op === "<" ? "ltr" : "rtl", a, glyph(op), draw(y));
   }
 }
 export function Formula({ expr }: { expr: Expr }) {

@@ -5,24 +5,30 @@ import {
   initial as initialState,
   start,
   startMistakes,
+  markHint,
   State,
   stats,
   submit,
 } from "./engine";
-import { digits as d, scoreMessage } from "./reading";
+import { digits as d } from "./reading";
 import { read, write } from "./storage";
-import { Button, colors as c, Line, styles as s } from "./ui";
+import { Button, colors as c, Line, ReducedMotion, styles as s } from "./ui";
 import { Round, skills } from "./Round";
+import { ThemeBackdrop } from "./Scenery";
+import { Ladder } from "./Ladder";
+import { useMotion } from "./useMotion";
 import { useSound } from "./useSound";
 
 type Page = "home" | "skills" | "play" | "replace" | "clear";
-type Pending = { value: State; answer: boolean };
+type Action = "save" | "answer" | "hint";
+type Pending = { value: State; action: Action };
 const transitionMs = 600;
 
 function Solo() {
   const [state, set] = useState<State>();
   const [page, go] = useState<Page>("home");
   const [error, fail] = useState("");
+  const [help, showHelp] = useState(false);
   const [busy, mark] = useState(false);
   const [transition, showTransition] = useState(false);
   const lock = useRef(false);
@@ -33,20 +39,22 @@ function Solo() {
   const [replacement, replace] = useState<State>();
   const [reset, confirmReset] = useState(false);
   const sound = useSound();
+  const motion = useMotion();
   const g = state?.game;
   const active = g && !g.done;
-  const flashing = transition && !g?.done;
+  const showingSuccess = transition && !g?.done;
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [page, state?.session, g?.index, g?.done, flashing, error]);
+  }, [page, state?.session, g?.index, g?.done, error]);
   useEffect(() => {
     void persist();
     return () => clearTimeout(timer.current);
   }, []);
-  async function persist(value?: State, answer = false) {
+  async function persist(value?: State, action: Action = "save") {
+    const answer = action === "answer";
     if (lock.current) return;
     lock.current = true;
-    pending.current = value ? { value, answer } : undefined;
+    pending.current = value ? { value, action } : undefined;
     mark(true);
     fail("");
     const timeout = setTimeout(
@@ -76,7 +84,11 @@ function Solo() {
     }
     pending.current = undefined;
     latest.current = saved;
-    set(saved);
+    showHelp(action === "hint");
+    // Keep the answered card in place for one short, static acknowledgement.
+    // The device already has the next question, even if the app closes now.
+    const advance = answer && !saved.game!.done;
+    if (!advance) set(saved);
     replace(undefined);
     fail("");
     go(value && saved.game ? "play" : "home");
@@ -89,6 +101,7 @@ function Solo() {
     showTransition(true);
     timer.current = setTimeout(() => {
       lock.current = false;
+      if (advance) set(saved);
       showTransition(false);
     }, transitionMs);
     sound.feedback(!saved.game!.done || saved.game!.won, saved.game!.done);
@@ -107,146 +120,170 @@ function Solo() {
   function answer(choice: number, id: string) {
     if (lock.current || !state || state !== latest.current) return;
     const value = submit(state, choice, id);
-    if (value !== state) void persist(value, true);
+    if (value !== state) void persist(value, "answer");
+  }
+  function toggleHelp() {
+    if (lock.current || !state || state !== latest.current || !g || g.done)
+      return;
+    if (help || g.assisted) {
+      showHelp(!help);
+      return;
+    }
+    // Never reveal steps until assistance is durable, including after a retry.
+    void persist(markHint(state, g.ids[g.index]), "hint");
   }
   const disabled = busy || transition;
   const mute = (
     <>
       <Button
         label={sound.muted ? "تشغيل المؤثرات" : "كتم المؤثرات"}
-        disabled={sound.muted === null || flashing}
+        disabled={sound.muted === null || showingSuccess}
         press={sound.toggle}
       />
       {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
     </>
   );
   return (
-    <ScrollView ref={scroll} contentContainerStyle={s.body}>
-      {error ? (
-        <>
-          <Line color={c.wrong} title>
-            {error}
-          </Line>
-          {!busy && (
-            <>
-              <Button
-                primary
-                label="إعادة المحاولة"
-                press={() =>
-                  persist(pending.current?.value, pending.current?.answer)
-                }
-              />
-              {!state && (
+    <ReducedMotion.Provider value={motion.reduced}>
+      <ScrollView ref={scroll} contentContainerStyle={s.body}>
+        <ThemeBackdrop session={state?.session ?? 0} />
+        {error ? (
+          <>
+            <Line color={c.wrong} title>
+              {error}
+            </Line>
+            {!busy && (
+              <>
                 <Button
-                  label={
-                    reset
-                      ? "تأكيد مسح التقدم والبدء من جديد"
-                      : "مسح التقدم المحلي"
-                  }
+                  primary
+                  label="إعادة المحاولة"
                   press={() =>
-                    reset ? persist(initialState()) : confirmReset(true)
+                    persist(pending.current?.value, pending.current?.action)
                   }
                 />
-              )}
-            </>
-          )}
-        </>
-      ) : !state ? (
-        <Line>جارٍ تجهيز التدريب</Line>
-      ) : (
-        <View pointerEvents={busy ? "none" : "auto"} style={{ gap: 14 }}>
-          {page === "home" && (
-            <>
-              <View style={s.hero}>
-                <Line title size={32} color="white">
-                  من سيقفل القدرات؟
-                </Line>
-                <Line color={c.gold} size={22} bold>
-                  {"أفضل جولة   " + d(state.best) + " من ١٠٠"}
-                </Line>
-                <Line color="white">
-                  ١٥ سؤالًا بلا مؤقّت. أول خطأ ينهي الجولة. اجمع ١٠٠ نقطة لتفوز!
-                </Line>
-                {g && (
+                {!state && (
                   <Button
-                    hero
-                    label={active ? "متابعة اللعب" : "آخر نتيجة"}
-                    press={() => {
-                      go("play");
-                    }}
+                    label={
+                      reset
+                        ? "تأكيد مسح التقدم والبدء من جديد"
+                        : "مسح التقدم المحلي"
+                    }
+                    press={() =>
+                      reset ? persist(initialState()) : confirmReset(true)
+                    }
                   />
                 )}
-                <Button label="ابدأ جولة المئة" press={() => begin()} />
-              </View>
-              <Line title size={23}>
-                اختر تحدّيك
-              </Line>
-              <Button
-                primary
-                label="العب على مهارة"
-                press={() => go("skills")}
-              />
-              <Button
-                label="تحدّي أخطائي"
-                disabled={state.errors.length === 0}
-                press={() => begin("mistakes")}
-              />
-              <Line size={16} color={c.muted}>
-                {state.errors.length
-                  ? "١٥ سؤالًا تبدأ بأخطائك في كل مستوى وتكتمل بأسئلة قريبة منها."
-                  : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
-              </Line>
-              {mute}
-              <Button label="مسح تقدّمي" press={() => go("clear")} />
-            </>
-          )}
-          {page === "clear" && (
-            <>
-              <Line title>
-                هل تريد حذف جميع النقاط والأخطاء والتدريبات من هذا الجهاز؟ لا
-                يمكن التراجع.
-              </Line>
-              <Button
-                label="تأكيد حذف التقدّم"
-                press={() => persist(initialState())}
-              />
-            </>
-          )}
-          {page === "replace" && (
-            <>
-              <Line title>
-                بدء تدريب أو جولة جديدة ينهي اللعب الحالي. تبقى أخطاؤك وتقدّم
-                المهارات محفوظين.
-              </Line>
-              <Button
-                primary
-                label="إنهاء الحالي والبدء"
-                press={() => persist(replacement)}
-              />
-              <Button label="استئناف الحالي" press={() => go("play")} />
-            </>
-          )}
-          {page === "play" && g && (
-            <>
-              {flashing ? (
-                <View
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                  style={[s.hero, { backgroundColor: c.sea }]}
-                >
-                  <Line title size={29} color="white">
-                    إجابة صحيحة!
+              </>
+            )}
+          </>
+        ) : !state ? (
+          <Line>جارٍ تجهيز التدريب</Line>
+        ) : (
+          <View pointerEvents={busy ? "none" : "auto"} style={{ gap: 14 }}>
+            {page === "home" && (
+              <>
+                <View style={s.hero}>
+                  <Line title size={32} color="white">
+                    من سيقفل القدرات؟
                   </Line>
-                  <Line bold color={c.gold}>
-                    {g.lesson
-                      ? "الإجابات الصحيحة " + d(g.correct)
-                      : scoreMessage(g.score)}
+                  <Ladder state={state} home />
+                  <Line color="white">
+                    ١٥ سؤالًا بلا مؤقّت. أول خطأ ينهي الجولة. اجمع ١٠٠ نقطة لتفوز!
                   </Line>
+                  {g && (
+                    <Button
+                      hero
+                      label={active ? "متابعة اللعب" : "آخر نتيجة"}
+                      press={() => {
+                        go("play");
+                      }}
+                    />
+                  )}
+                  <Button hero label="ابدأ جولة المئة" press={() => begin()} />
                 </View>
-              ) : (
+                {state.previousBest > 0 && (
+                  <Line size={16}>
+                    {"رقم سابق مشترك " +
+                      d(state.previousBest) +
+                      " من ١٠٠، نوع الجولة غير محدّد."}
+                  </Line>
+                )}
+                <Line title size={23}>
+                  اختر تحدّيك
+                </Line>
+                <Button
+                  primary
+                  label="العب على مهارة"
+                  press={() => go("skills")}
+                />
+                <Button
+                  label="تحدّي أخطائي"
+                  disabled={state.errors.length === 0}
+                  press={() => begin("mistakes")}
+                />
+                {state.errors.length > 0 && (
+                  <Line bold>
+                    {"أفضل تحدّي لأخطائي " + d(state.mistakesBest) + " من ١٠٠"}
+                  </Line>
+                )}
+                <Line size={16} color={c.muted}>
+                  {state.errors.length
+                    ? "١٥ سؤالًا تبدأ بأخطائك في كل مستوى وتكتمل بأسئلة قريبة منها."
+                    : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
+                </Line>
+                {mute}
+                <Button
+                  label={
+                    motion.system
+                      ? "تقليل الحركة مفعّل من الجهاز"
+                      : motion.reduced
+                        ? "استعادة حركة الأزرار"
+                        : "تقليل الحركة"
+                  }
+                  disabled={motion.system}
+                  press={motion.toggle}
+                />
+                {motion.warning && <Line>تعذّر حفظ إعداد الحركة.</Line>}
+                <Button label="مسح تقدّمي" press={() => go("clear")} />
+              </>
+            )}
+            {page === "clear" && (
+              <>
+                <Line title>
+                  هل تريد حذف جميع النقاط والأخطاء والتدريبات من هذا الجهاز؟ لا
+                  يمكن التراجع.
+                </Line>
+                <Button
+                  label="تأكيد حذف التقدّم"
+                  press={() => persist(initialState())}
+                />
+              </>
+            )}
+            {page === "replace" && (
+              <>
+                <Line title>
+                  بدء تدريب أو جولة جديدة ينهي اللعب الحالي. تبقى أخطاؤك وتقدّم
+                  المهارات محفوظين.
+                </Line>
+                <Button
+                  primary
+                  label="إنهاء الحالي والبدء"
+                  press={() => persist(replacement)}
+                />
+                <Button label="استئناف الحالي" press={() => go("play")} />
+              </>
+            )}
+            {page === "play" && g && (
+              <>
                 <Round
                   key={state.session + "-" + g.index + "-" + g.done}
                   state={state}
+                  success={showingSuccess}
+                  scrollTo={(y) =>
+                    scroll.current?.scrollTo({ y, animated: false })
+                  }
+                  help={help}
+                  toggleHelp={toggleHelp}
                   answer={answer}
                   disabled={disabled}
                   replay={() =>
@@ -257,61 +294,62 @@ function Solo() {
                     )
                   }
                 />
-              )}
-            </>
-          )}
-          {page === "skills" && (
-            <>
-              <Line size={26} title>
-                تقدّمي في المهارات
-              </Line>
-              <Line>
-                أجب عن خمسة أسئلة متتالية لتفوز. أول خطأ ينهي التحدّي. يعتمد
-                الإتقان على حل ستة أسئلة جديدة من أول محاولة في جلستين على
-                الأقل.
-              </Line>
-              {Object.keys(skills)
-                .map(Number)
-                .map((l) => {
-                  const t = stats(state, l);
-                  return (
-                    <View style={s.card} key={l}>
-                      <Line bold color={c.sea}>
-                        {t.label}
-                      </Line>
-                      <Line>
-                        {"المحاولات " +
-                          d(t.attempts) +
-                          "، الصحيحة " +
-                          d(t.correct)}
-                      </Line>
-                      <Button
-                        label={skills[l]}
-                        primary
-                        press={() => begin(l)}
-                      />
-                    </View>
-                  );
-                })}
-            </>
-          )}
-          {page !== "home" && (
-            <Button
-              disabled={disabled}
-              label="الرئيسية"
-              press={() => {
-                if (!lock.current) {
-                  sound.stop();
-                  go("home");
-                }
-              }}
-            />
-          )}
-          {page === "play" && mute}
-          {busy && <Line>جارٍ الحفظ</Line>}
-        </View>
-      )}
-    </ScrollView>
+              </>
+            )}
+            {page === "skills" && (
+              <>
+                <Line size={26} title>
+                  تقدّمي في المهارات
+                </Line>
+                <Line>
+                  أجب عن خمسة أسئلة متتالية لتفوز. أول خطأ ينهي التحدّي. يعتمد
+                  الإتقان على حل ستة أسئلة جديدة من أول محاولة دون شرح في جلستين
+                  على الأقل.
+                </Line>
+                {Object.keys(skills)
+                  .map(Number)
+                  .map((l) => {
+                    const t = stats(state, l);
+                    return (
+                      <View style={s.card} key={l}>
+                        <Line bold color={c.sea}>
+                          {t.label}
+                        </Line>
+                        <Line>
+                          {"المحاولات " +
+                            d(t.attempts) +
+                            "، الصحيحة " +
+                            d(t.correct)}
+                        </Line>
+                        <Button
+                          label={skills[l]}
+                          primary
+                          press={() => begin(l)}
+                        />
+                      </View>
+                    );
+                  })}
+              </>
+            )}
+            {page !== "home" && (
+              <Button
+                disabled={disabled}
+                label="الرئيسية"
+                press={() => {
+                  if (!lock.current) {
+                    showHelp(false);
+                    sound.stop();
+                    go("home");
+                  }
+                }}
+              />
+            )}
+            {page === "play" && mute}
+            {busy && <Line>جارٍ الحفظ</Line>}
+          </View>
+        )}
+      </ScrollView>
+    </ReducedMotion.Provider>
   );
 }
 class Boundary extends React.Component<

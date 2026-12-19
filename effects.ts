@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import type { AudioPlayer } from "expo-audio";
 
 const sources = {
@@ -47,16 +47,33 @@ export function playEffect(name: Effect): void {
       if (generation !== ticket) return;
       // Loading the native module is optional even when the game is already running.
       const audio: typeof import("expo-audio") = require("expo-audio");
-      // Android routing changes may require MODIFY_AUDIO_SETTINGS. Keep the playback defaults.
-      if (Platform.OS === "ios")
-        await audio.setAudioModeAsync({
-          allowsRecording: false,
-          playsInSilentMode: false,
-          interruptionMode: "mixWithOthers",
-          shouldPlayInBackground: false,
-        });
+      // Expo Audio on Android requests transient audio focus unless explicitly mixed.
+      // Keep microphone, background playback and routing permissions blocked.
+      const [, reader] = await Promise.all([
+        audio
+          .setAudioModeAsync({
+            allowsRecording: false,
+            playsInSilentMode: false,
+            interruptionMode: "mixWithOthers",
+            shouldPlayInBackground: false,
+          })
+          .catch((error: unknown) => {
+            // SDK 55 Android assigns interruptionMode *before* touching AudioManager
+            // routing. A denied route change leaves mixing active. Other failures
+            // must not fall through to a player that could claim audio focus.
+            if (
+              Platform.OS !== "android" ||
+              !/MODIFY_AUDIO_SETTINGS|setSpeakerphoneOn|setMode\b/i.test(
+                String(error),
+              )
+            )
+              throw error;
+          }),
+        AccessibilityInfo.isScreenReaderEnabled().catch(() => true),
+      ]);
       if (generation !== ticket) return;
       player = audio.createAudioPlayer(sources[name]());
+      player.volume = reader ? 0.18 : 0.55;
       player.play();
     })
     .catch(() => {

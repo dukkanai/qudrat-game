@@ -1,11 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import { AccessibilityInfo, Text, View } from "react-native";
 import { current, State } from "./engine";
 import { digits as d, letters, speak } from "./reading";
 import { Button, colors as c, Figure, Line, Meter, styles as s } from "./ui";
 import { Formula, solution } from "./Formula";
 import { strategy } from "./strategies";
-import { scoreMessage } from "./reading";
+import { Ladder, station } from "./Ladder";
+import { Illustration } from "./Scenery";
 
 export const skills: Record<number, string> = {
   18: "النسبة المئوية",
@@ -18,20 +19,23 @@ function Heading({
   text,
   label,
   color = c.ink,
+  focus = true,
 }: {
   text: string;
   label: string;
   color?: string;
+  focus?: boolean;
 }) {
   const ref = useRef<Text>(null);
   useEffect(() => {
+    if (!focus) return;
     const frame = requestAnimationFrame(() => {
       if (ref.current)
         AccessibilityInfo.sendAccessibilityEvent(ref.current, "focus");
       else AccessibilityInfo.announceForAccessibility(speak(label));
     });
     return () => cancelAnimationFrame(frame);
-  }, [label]);
+  }, [label, focus]);
   return (
     <Text
       ref={ref}
@@ -56,23 +60,32 @@ export function Round({
   state,
   answer,
   replay,
+  help,
+  toggleHelp,
+  success,
+  scrollTo,
   disabled,
 }: {
   state: State;
   answer: (choice: number, id: string) => void;
   replay: () => void;
+  help: boolean;
+  toggleHelp: () => void;
+  success: boolean;
+  scrollTo: (y: number) => void;
   disabled: boolean;
 }) {
   const g = state.game!;
   const q = current(state);
   const teaching = strategy(q);
-  const [help, showHelp] = useState(false);
+  const steps = teaching.hint.split("\n");
+
   const mode =
     g.mode === "mistakes"
       ? "تحدّي أخطائي"
       : g.lesson
         ? skills[g.lesson]
-        : "جولة المئة";
+        : "سُلّم المئة";
   const total = d(g.ids.length);
   const score = g.lesson
     ? "الإجابات الصحيحة " + d(g.correct) + " من " + total
@@ -87,14 +100,18 @@ export function Round({
     return (
       <>
         <View style={[s.hero, { backgroundColor: g.won ? c.sea : c.wrong }]}>
-          <Heading
-            text={result}
-            color="white"
-            label={result}
-          />
+          <Heading text={result} color="white" label={result} />
           <Line bold size={25} color={c.gold}>
             {score}
           </Line>
+          {!g.lesson && (
+            <Line bold color="white">
+              {station(g.score) +
+                (g.recordAtStart !== undefined && g.score > g.recordAtStart
+                  ? "   ·   رقم شخصي جديد!"
+                  : "")}
+            </Line>
+          )}
           <Line color="white">
             {g.won
               ? "جميع إجاباتك صحيحة."
@@ -105,6 +122,7 @@ export function Round({
           <View style={s.card}>
             <Line title>{q.prompt}</Line>
             <Figure q={q} />
+            <Illustration q={q} />
             <Line color={c.wrong} bold>
               {selected}
             </Line>
@@ -136,14 +154,26 @@ export function Round({
   const n = "السؤال " + d(g.index + 1) + " من " + total;
   return (
     <>
-      <Line color={c.sea}>{mode + "   ·   " + n}</Line>
-      <Meter ratio={g.index / g.ids.length} />
-      {!g.lesson && <Line size={16}>{scoreMessage(g.score)}</Line>}
-      <Heading text={q.prompt} label={q.prompt} />
+      <Line
+        color={c.sea}
+        spoken={
+          g.lesson && g.correct ? "إجابة صحيحة. " + mode + "، " + n : undefined
+        }
+      >
+        {mode + "   ·   " + n}
+      </Line>
+      {g.lesson ? (
+        <Meter ratio={g.index / g.ids.length} />
+      ) : (
+        <Ladder state={state} />
+      )}
+      <Heading focus={!help && !success} text={q.prompt} label={q.prompt} />
       <Figure q={q} />
+      <Illustration q={q} />
       {q.choices.map((x, i) => (
         <Button
           key={q.id + i}
+          tone={success && i === q.answer ? "yes" : undefined}
           disabled={disabled}
           label={letters[i] + "، " + x}
           hint="تنشيط الخيار يعتمد الإجابة فورًا"
@@ -153,12 +183,34 @@ export function Round({
       <Button
         label={help ? "إخفاء الشرح" : "اشرح لي"}
         disabled={disabled}
-        press={() => showHelp(!help)}
+        press={toggleHelp}
       />
       {help && (
-        <View style={s.card}>
+        <View style={s.card} onLayout={(e) => scrollTo(e.nativeEvent.layout.y)}>
           <Heading text="طريقة الحل" label="طريقة الحل" />
-          <Line>{teaching.hint}</Line>
+          <Line size={16} color={c.muted}>
+            {g.lesson
+              ? "بعد فتح الشرح لا تُحتسب الإجابة نجاحًا مستقلًا للإتقان."
+              : "تحصل على النقاط كاملة عند الصواب. بعد فتح الشرح لا تُحتسب الإجابة نجاحًا مستقلًا للإتقان."}
+          </Line>
+          {steps.map((line, i) => (
+            <View key={i} style={{ gap: 4 }}>
+              {i > 0 && (
+                <Line size={16} color={c.sea} bold>
+                  {i === steps.length - 1 ? "دورك الآن" : "الخطوة " + d(i)}
+                </Line>
+              )}
+              <Line bold={i === 0}>{line}</Line>
+            </View>
+          ))}
+          <Button
+            label="العودة للسؤال"
+            disabled={disabled}
+            press={() => {
+              toggleHelp();
+              scrollTo(0);
+            }}
+          />
         </View>
       )}
     </>

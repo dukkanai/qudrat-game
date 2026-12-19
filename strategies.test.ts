@@ -1,0 +1,51 @@
+import { createHash } from "node:crypto";
+import { bank } from "./engine";
+import { alternative, speak } from "./reading";
+import { strategy } from "./strategies";
+import { illustrationText } from "./Scenery";
+import reviewed from "./reviewed.json";
+import { station, target } from "./Ladder";
+
+const numbers = (s: string): string[] => s.match(/[٠-٩]+(?:٫[٠-٩]+)?/g) ?? [];
+test("ثلاثون شرحًا مستقلًا ومراجعة كاملة لبطاقات المعطيات", () => {
+  expect(new Set(bank.map((q) => strategy(q).hint)).size).toBe(30);
+  expect(bank.filter((q) => illustrationText(q))).toHaveLength(13);
+  expect(Object.keys(reviewed)).toEqual(bank.map((q) => q.id));
+  expect(target(54)).toBe("اكسر رقمك ببلوغ ٦٠ نقطة");
+  expect(station(100)).toBe("بوابة ١٠٠");
+  expect(target(100)).toContain("من جديد");
+});
+test.each(bank)(
+  "$id خطوات مرتبطة بالمعطيات قبل الإجابة وتفسير المشتتات بعدها",
+  (q) => {
+    const { hint, worked } = strategy(q);
+    const steps = hint.split("\n");
+    expect(steps[0]).toMatch(/^المطلوب /);
+    expect(steps.length).toBeGreaterThanOrEqual(3);
+    for (const step of steps) expect(step.trim().length).toBeGreaterThan(18);
+    const givens = numbers(q.prompt + " " + alternative(q));
+    const answer = numbers(q.choices[q.answer])[0];
+    const shown = numbers(hint);
+    expect(shown.some((x) => givens.includes(x))).toBe(true);
+    expect(shown).not.toContain(answer);
+    expect(hint).not.toMatch(
+      /الخيار|البديل|الإجابة|الاختيار|الصواب|استبعد|الجواب|اختر|الحرف/,
+    );
+    expect(numbers(worked)).toContain(answer);
+    expect(new Set(q.explanations).size).toBe(4);
+    const cards = illustrationText(q);
+    if (cards) {
+      expect(numbers(cards).sort()).toEqual(numbers(q.prompt).sort());
+      expect(numbers(cards)).not.toContain(answer);
+    }
+    expect(speak(hint + worked + cards).normalize("NFKC")).not.toMatch(
+      /[a-z0-9٪٫\p{Cf}]/iu,
+    );
+    // A paraphrase or written-out equivalent also requires fresh human review.
+    expect(
+      createHash("sha256")
+        .update(JSON.stringify([q, hint, worked, cards]))
+        .digest("hex"),
+    ).toBe(reviewed[q.id as keyof typeof reviewed]);
+  },
+);

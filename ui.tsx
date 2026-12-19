@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { alternative, digits, speak } from "./reading";
 import type { Question } from "./engine";
 
+export const ReducedMotion = React.createContext(true);
 export const colors = {
   ink: "#132843",
   muted: "#465971",
@@ -13,7 +14,7 @@ export const colors = {
   wrong: "#93293A",
 };
 export const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.paper, direction: "ltr" },
+  page: { flex: 1, backgroundColor: colors.paper, direction: "rtl" },
   body: {
     width: "100%",
     maxWidth: 620,
@@ -45,10 +46,10 @@ export const styles = StyleSheet.create({
     height: 9,
     borderRadius: 6,
     overflow: "hidden",
-    alignItems: "flex-end",
+    alignItems: "flex-start",
     backgroundColor: "#DFE8EF",
   },
-  row: { flexDirection: "row-reverse", gap: 8, alignItems: "center" },
+  row: { direction: "rtl", flexDirection: "row", gap: 8, alignItems: "center" },
 });
 export function Line({
   children,
@@ -56,18 +57,20 @@ export function Line({
   color = colors.ink,
   bold = false,
   title = false,
+  spoken,
 }: {
   children: string;
   size?: number;
   color?: string;
   bold?: boolean;
   title?: boolean;
+  spoken?: string;
 }) {
   return (
     <Text
       accessibilityLanguage="ar-SA"
       accessibilityRole={title ? "header" : undefined}
-      accessibilityLabel={speak(children)}
+      accessibilityLabel={speak(spoken ?? children)}
       style={{
         textAlign: "right",
         writingDirection: "rtl",
@@ -99,6 +102,7 @@ export function Button({
   disabled?: boolean;
   hint?: string;
 }) {
+  const reduced = React.useContext(ReducedMotion);
   const [focused, focus] = useState(false);
   const bg = hero
     ? colors.mint
@@ -130,13 +134,24 @@ export function Button({
             outlineOffset: 2,
             outlineColor: "#A36C00",
           }),
-          transform: [{ scale: pressed ? 0.98 : 1 }],
+          transform: [{ scale: pressed && !reduced ? 0.98 : 1 }],
         },
       ]}
     >
-      <Line bold color={hero || bg === "white" ? colors.ink : "white"}>
-        {label}
-      </Line>
+      {tone === "yes" ? (
+        <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          <Line bold color="white">
+            إجابة صحيحة!
+          </Line>
+        </View>
+      ) : (
+        <Line bold color={hero || bg === "white" ? colors.ink : "white"}>
+          {label}
+        </Line>
+      )}
     </Pressable>
   );
 }

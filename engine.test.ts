@@ -5,6 +5,8 @@ jest.mock("@react-native-async-storage/async-storage", () =>
 );
 import {
   bank,
+  bestFor,
+  markHint,
   current,
   initial,
   points,
@@ -57,9 +59,9 @@ test.each(["main", "mistakes"])(
         choice: i === 14 ? q.answer : null,
       });
     }
-    expect(s.best).toBe(100);
+    expect(bestFor(s, s.game!.mode)).toBe(100);
     expect(play(s, true)).toBe(s);
-    expect(play(start(s), false).best).toBe(100);
+    expect(play(start(s), false).best).toBe(mode === "main" ? 100 : 0);
   },
 );
 
@@ -86,7 +88,7 @@ test.each(["main", "mistakes", "skill"])(
         correct: i,
         score: s.game!.score,
       });
-      expect(lost.best).toBe(s.game!.score);
+      expect(bestFor(lost, lost.game!.mode)).toBe(s.game!.score);
       expect(lost.errors[0]).toEqual({ id: q.id, choice });
       expect(lost.errors.filter((e) => e.id === q.id)).toHaveLength(1);
       expect(play(lost, true)).toBe(lost);
@@ -156,7 +158,7 @@ test("يرفض المعطيات الفاسدة والحالات المستحيل
   expect(() => start(s, 77)).toThrow();
   for (const patch of [
     { versions: "old" },
-    { schema: 3 },
+    { schema: 4 },
     { errors: [{}] },
     ...[
       { mode: "mistakes" },
@@ -231,7 +233,8 @@ test("لا يفقد تقدم الإصدار الأول أو أخطاءه إذا 
   const migrated = resume(restore(savedV1(old)));
   expect(migrated).toMatchObject({
     history: old.history,
-    best: 54,
+    best: 4,
+    previousBest: 54,
     errors: old.errors,
     game: {
       done: true,
@@ -260,4 +263,107 @@ test("ترقية مخزن الجهاز لا تكتب أثناء القراءة �
   await write(round);
   expect(await read()).toEqual(round);
   expect(AsyncStorage.setItem).toHaveBeenCalledTimes(1);
+});
+
+test("ترحيل حالة البناء الثالث واستئنافها وكسر الرقم دون فقد السؤال أو السجل", () => {
+  const s = start(initial());
+  const state = play(s, true);
+  const old = JSON.stringify({
+    ...state,
+    schema: 2,
+    best: 0,
+    game: { ...state.game, recordAtStart: undefined },
+  });
+  const migrated = restore(old);
+  expect(current(migrated)).toEqual(current(state));
+  expect(migrated.history).toEqual(state.history);
+  expect(migrated.game!.recordAtStart).toBe(4);
+  const improved = resume(play(migrated, true));
+  expect(improved.best).toBe(8);
+  expect(start(improved, 18).best).toBe(8);
+  expect(resume(play(improved, false)).best).toBe(8);
+  expect(() =>
+    restore(
+      JSON.stringify({
+        ...improved,
+        game: { ...improved.game, recordAtStart: 99 },
+      }),
+    ),
+  ).toThrow();
+});
+test("الجولة الجارية في الصيغة الأولى تثبت أفضل محطة من أول قراءة", () => {
+  const playing = play(start(initial()), true);
+  const { recordAtStart, mode, won, ...old } = playing.game!;
+  const loaded = restore(
+    JSON.stringify({ ...playing, best: 0, schema: 1, game: old }),
+  );
+  expect(loaded.best).toBe(4);
+  expect(loaded.game!.recordAtStart).toBe(4);
+  expect(resume(loaded)).toEqual({
+    ...playing,
+    game: { ...playing.game, recordAtStart: 4 },
+  });
+});
+
+test("المحاولة السادسة بمساعدة لا تمنح الإتقان، والسؤال الجديد المستقل يمنحه", () => {
+  let s = start(initial(), 19);
+  for (let i = 0; i < 5; i++) s = play(s, true);
+  s = start(s, 19);
+  const assisted = current(s);
+  s = resume(markHint(s, assisted.id));
+  expect(markHint(s, assisted.id)).toBe(s);
+  s = resume(play(s, true));
+  expect(stats(s, 19)).toEqual({ attempts: 6, correct: 6, label: "جيّد" });
+  expect(s.history[assisted.id].firstSuccess).toBe(0);
+  expect(markHint(s, assisted.id)).toBe(s);
+  expect(s.game!.assisted).toBe(false);
+  s = resume(play(s, true));
+  expect(stats(s, 19).label).toBe("متقن");
+});
+
+test.each(["main", "mistakes", "skill"])(
+  "ترحيل رقم مشترك أكبر من نتيجة الجولة المحفوظة دون تغيير الإتقان %s",
+  (mode) => {
+    let s = play(play(start(initial()), true), false);
+    s =
+      mode === "main"
+        ? start(s)
+        : mode === "mistakes"
+          ? startMistakes(s)
+          : start(s, 18);
+    s = play(s, true);
+    const { mistakesBest, previousBest, ...old } = s;
+    const { assisted, ...game } = s.game!;
+    const migrated = resume(
+      restore(
+        JSON.stringify({
+          ...old,
+          schema: 2,
+          best: 54,
+          game: { ...game, recordAtStart: 54 },
+        }),
+      ),
+    );
+    expect(migrated.history).toEqual(s.history);
+    expect(migrated.errors).toEqual(s.errors);
+    expect(migrated.previousBest).toBe(54);
+    expect(migrated.best).toBe(mode === "main" ? 4 : 0);
+    expect(migrated.mistakesBest).toBe(mode === "mistakes" ? 4 : 0);
+    expect(migrated.game!.recordAtStart).toBe(game.score);
+    const next = resume(play(migrated, true));
+    expect(next.previousBest).toBe(54);
+    expect(start(next).game!.recordAtStart).toBe(mode === "main" ? 8 : 0);
+    expect(startMistakes(next).game!.recordAtStart).toBe(
+      mode === "mistakes" ? 8 : 0,
+    );
+  },
+);
+test("مصدر الرقم القديم مؤكد فقط بقدر النقاط المثبتة في الجولة", () => {
+  const s = play(startMistakes(play(start(initial()), false)), true);
+  const upgraded = resume(
+    restore(JSON.stringify({ ...s, schema: 2, best: 4 })),
+  );
+  expect(upgraded).toMatchObject({ best: 0, mistakesBest: 4, previousBest: 0 });
+  expect(start(upgraded).game!.recordAtStart).toBe(0);
+  expect(startMistakes(upgraded).game!.recordAtStart).toBe(4);
 });

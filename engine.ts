@@ -15,7 +15,17 @@ export type Question = {
 export const bank = data as Question[];
 const questions = new Map(bank.map((q) => [q.id, q]));
 const weights = [4, 6, 10];
-const block = 5;
+export const block = 5;
+export const stops: readonly number[] = Object.freeze(
+  weights.reduce<number[]>(
+    (steps, weight) => {
+      for (let i = 0; i < block; i++)
+        steps.push(steps[steps.length - 1] + weight);
+      return steps;
+    },
+    [0],
+  ),
+);
 const versions = JSON.stringify(bank.map((q) => [q.id, q.version]));
 
 type RecordEntry = {
@@ -28,6 +38,7 @@ type RecordEntry = {
 type Game = {
   mode: "main" | "skill" | "mistakes";
   won: boolean;
+  recordAtStart?: number;
   ids: string[];
   index: number;
   choice: number | null;
@@ -37,13 +48,16 @@ type Game = {
   lesson: number | null;
   done: boolean;
   fresh: boolean;
+  assisted: boolean;
 };
 
 export type State = {
-  schema: 2;
+  schema: 3;
   versions: string;
   session: number;
-  best: number;
+  best: number; // Main ladder only.
+  mistakesBest: number;
+  previousBest: number; // Unattributed legacy high, never a target.
   errors: { id: string; choice: number }[];
   history: Record<string, RecordEntry>;
   game: Game | null;
@@ -65,10 +79,12 @@ export function points(q: Question) {
 
 export function initial(): State {
   return {
-    schema: 2,
+    schema: 3,
     versions,
     session: 0,
     best: 0,
+    mistakesBest: 0,
+    previousBest: 0,
     errors: [],
     history: {},
     game: null,
@@ -86,7 +102,7 @@ function show(s: State, game: Game): State {
   const history = fresh
     ? { ...s.history, [id]: { attempts: 0, correct: 0, firstSuccess: 0 } }
     : s.history;
-  return { ...s, history, game: { ...game, fresh } };
+  return { ...s, history, game: { ...game, fresh, assisted: false } };
 }
 
 function pick(s: State, pool: Question[], count: number) {
@@ -126,6 +142,16 @@ function ladder(s: State, review: boolean) {
   });
 }
 
+export function bestFor(s: State, mode: Game["mode"]) {
+  return mode === "main" ? s.best : mode === "mistakes" ? s.mistakesBest : 0;
+}
+
+export function markHint(s: State, id: string): State {
+  const g = s.game;
+  if (!g || g.done || g.assisted || g.ids[g.index] !== id) return s;
+  return { ...s, game: { ...g, assisted: true } };
+}
+
 function begin(
   s: State,
   selected: Question[],
@@ -136,6 +162,8 @@ function begin(
     { ...s, session: s.session + 1 },
     {
       mode,
+      recordAtStart: bestFor(s, mode),
+      assisted: false,
       won: false,
       ids: selected.map((q) => q.id),
       index: 0,
@@ -201,7 +229,9 @@ export function submit(s: State, choice: number, questionId: string): State {
   const answered: State = {
     ...s,
     game,
-    best: game.done ? Math.max(score, s.best) : s.best,
+    best: g.mode === "main" ? Math.max(score, s.best) : s.best,
+    mistakesBest:
+      g.mode === "mistakes" ? Math.max(score, s.mistakesBest) : s.mistakesBest,
     errors: hit
       ? s.errors
       : [{ id: q.id, choice }, ...s.errors.filter((e) => e.id !== q.id)],
@@ -210,7 +240,8 @@ export function submit(s: State, choice: number, questionId: string): State {
       [q.id]: {
         attempts: old.attempts + 1,
         correct: old.correct + hit,
-        firstSuccess: g.fresh && hit ? s.session : old.firstSuccess,
+        firstSuccess:
+          g.fresh && !g.assisted && hit ? s.session : old.firstSuccess,
       },
     },
   };
@@ -251,24 +282,34 @@ function natural(n: number) {
 export function restore(json: string): State {
   const raw = JSON.parse(json);
   const legacy = raw.schema === 1;
-  // Validate v1 against its original rules before upgrading anything. A read
-  // never writes to the device; the next successful user action saves v2.
-  const s: State = legacy
+  const shared = legacy || raw.schema === 2;
+  check(shared || raw.schema === 3);
+  // First validate old games against their original shared high. Never
+  // infer assistance for answers already recorded in either old schema.
+  const s: State = shared
     ? {
         ...raw,
-        schema: 2,
+        schema: 3,
+        mistakesBest: 0,
+        previousBest: 0,
         game:
           raw.game === null
             ? null
             : {
                 ...raw.game,
-                mode: raw.game.lesson === null ? "main" : "skill",
-                won: false,
+                assisted: false,
+                ...(legacy
+                  ? {
+                      mode: raw.game.lesson === null ? "main" : "skill",
+                      won: false,
+                    }
+                  : {}),
               },
       }
     : raw;
-  check(s.schema === 2 && s.versions === versions && natural(s.session));
-  check(natural(s.best) && s.best <= 100 && s.best % 2 === 0);
+  check(s.versions === versions && natural(s.session));
+  for (const n of [s.best, s.mistakesBest, s.previousBest])
+    check(natural(n) && n <= 100 && n % 2 === 0);
   check(
     typeof s.history === "object" && !Array.isArray(s.history) && s.history,
   );
@@ -297,7 +338,13 @@ export function restore(json: string): State {
   }
   const g = s.game;
   if (g === null) {
-    check(s.session === 0 && !s.best && Object.keys(s.history).length === 0);
+    check(
+      s.session === 0 &&
+        !s.best &&
+        !s.mistakesBest &&
+        !s.previousBest &&
+        Object.keys(s.history).length === 0,
+    );
     return s;
   }
   check(
@@ -319,6 +366,8 @@ export function restore(json: string): State {
       g.answers.length === g.index + Number(g.choice !== null),
   );
   check(g.choice === null || g.choice === g.answers[g.index]);
+  check(typeof g.assisted === "boolean");
+  const high = shared ? s.best : bestFor(s, g.mode);
   if (legacy) check(!g.done || g.answers.length === g.ids.length);
   else {
     check(
@@ -327,6 +376,14 @@ export function restore(json: string): State {
         : g.mode === "skill",
     );
     check(g.ids.length !== 1 || g.done);
+    // Build 3 has no snapshot. An old finished game cannot prove a new record.
+    if (g.recordAtStart !== undefined)
+      check(
+        natural(g.recordAtStart) &&
+          g.recordAtStart <= high &&
+          g.recordAtStart % 2 === 0 &&
+          (g.done || Math.max(g.recordAtStart, g.score) === high),
+      );
     check(typeof g.won === "boolean" && g.done === (g.choice !== null));
   }
   check(typeof g.fresh === "boolean" && s.history[current(s).id]);
@@ -350,6 +407,21 @@ export function restore(json: string): State {
     }
   }
   check(score === g.score && correct === g.correct);
+  // The retained game proves its own score, not the source of a higher
+  // shared record. Old snapshots cannot identify a previous mode either.
+  function split(state: State): State {
+    if (!shared || !state.game) return state;
+    const game = state.game;
+    const confirmed = game.score;
+    const baseline = game.recordAtStart === 0 ? 0 : confirmed;
+    return {
+      ...state,
+      best: game.mode === "main" ? confirmed : 0,
+      mistakesBest: game.mode === "mistakes" ? confirmed : 0,
+      previousBest: state.best !== confirmed ? state.best : 0,
+      game: { ...game, recordAtStart: baseline },
+    };
+  }
   if (!legacy) {
     check(
       firstMiss < 0
@@ -357,14 +429,18 @@ export function restore(json: string): State {
             g.won === g.done
         : g.done && !g.won && firstMiss === g.index,
     );
-    check(!g.done || s.best >= score);
-    return s;
+    check(
+      shared
+        ? !g.done || high >= score
+        : high >= score && g.recordAtStart !== undefined,
+    );
+    return split(s);
   }
   check(g.answers.length < g.ids.length || s.best >= score);
   if (firstMiss >= 0) {
     // v1 allowed answering after a miss. Preserve the full legacy best and
     // history while ending the arcade replay at its first wrong choice.
-    return {
+    return split({
       ...s,
       best: Math.max(s.best, score),
       game: {
@@ -381,18 +457,21 @@ export function restore(json: string): State {
         done: true,
         fresh: false,
       },
-    };
+    });
   }
   if (g.answers.length === g.ids.length)
-    return { ...s, game: { ...g, done: true, won: true } };
+    return split({ ...s, game: { ...g, done: true, won: true } });
   if (g.choice !== null)
-    return show(s, { ...g, index: g.index + 1, choice: null });
+    return split(show(s, { ...g, index: g.index + 1, choice: null }));
   if (g.ids.length === 1) {
     const extra = bank
       .filter((q) => q.lesson === g.lesson && q.id !== g.ids[0])
       .slice(0, block - 1);
     check(extra.length === block - 1);
-    return { ...s, game: { ...g, ids: [...g.ids, ...extra.map((q) => q.id)] } };
+    return split({
+      ...s,
+      game: { ...g, ids: [...g.ids, ...extra.map((q) => q.id)] },
+    });
   }
-  return s;
+  return split(s);
 }

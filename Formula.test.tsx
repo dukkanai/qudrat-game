@@ -1,5 +1,6 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
+import { View } from "react-native";
+import { render, screen, within } from "@testing-library/react-native";
 import { Expr, Formula, say, solution } from "./Formula";
 import { bank } from "./engine";
 import { digits } from "./reading";
@@ -91,4 +92,18 @@ test("الإجابات المحسوبة حسب الدروس ومطابقة مف�
       );
     }),
   );
+});
+
+test("تبدأ عملية الطرح من اليمين دون تبديل المعاملين أو نطقهما", () => {
+  render(<Formula expr={["−", 12, 5]} />);
+  const row = screen
+    .UNSAFE_getAllByType(View)
+    .find((node) => node.props.style?.flexDirection === "row")!;
+  expect(row.props.style.direction).toBe("rtl");
+  expect(
+    within(row)
+      .getAllByText(/.+/, { includeHiddenElements: true })
+      .map((t) => t.props.children),
+  ).toEqual(["١٢", "−", "٥"]);
+  expect(screen.getByLabelText("١٢ ناقص ٥")).toBeTruthy();
 });
