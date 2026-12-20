@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import {
   AccessibilityInfo,
+  Platform,
   Text,
   View,
   useWindowDimensions,
@@ -43,6 +44,10 @@ export function Heading({
   useEffect(() => {
     if (!focus) return;
     const frame = requestAnimationFrame(() => {
+      if (Platform.OS === "web") {
+        ref.current?.focus();
+        return;
+      }
       if (
         ref.current &&
         typeof AccessibilityInfo.sendAccessibilityEvent === "function"
@@ -55,6 +60,7 @@ export function Heading({
   return (
     <Text
       ref={ref}
+      {...(Platform.OS === "web" && focus ? { tabIndex: -1 } : {})}
       accessible
       accessibilityRole="header"
       accessibilityLanguage="ar-SA"

@@ -496,6 +496,7 @@ export function Diagram({ q }: { q: Question }) {
       }}
     >
       <View
+        aria-hidden
         accessible={false}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"

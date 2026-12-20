@@ -265,6 +265,7 @@ export function Presentation({ q }: { q: Question }) {
     sequence = f.code[0] === "s" && !pair;
   return (
     <View
+      aria-hidden
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{ padding: 8, gap: 8, borderRadius: 16, backgroundColor: "white" }}

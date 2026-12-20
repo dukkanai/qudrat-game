@@ -87,22 +87,29 @@ function draw(e: Expr): React.ReactNode {
       return row(glyph("∣"), a, glyph("∣"));
     case "cubeRoot":
       return row(glyph("∛"), <View style={{ borderTopWidth: 2 }}>{a}</View>);
-    case "power":
-      return row(
-        grouped(x),
-        <View style={{ alignSelf: "flex-start", marginTop: -10 }}>
-          {typeof y === "number" ? glyph(digits(y), 15) : draw(y)}
-        </View>,
-      );
     case "root":
       return row(glyph("√"), <View style={{ borderTopWidth: 2 }}>{a}</View>);
-    case "square":
-      return row(
-        grouped(x),
-        <View style={{ alignSelf: "flex-start", marginTop: -6 }}>
-          {glyph("٢", 15)}
-        </View>,
+    case "power":
+    case "square": {
+      // Reserve the superscript's height inside the term so a denominator
+      // or a radicand cannot paint its exponent across the bar above it.
+      const exponent = op === "power" ? y : 2;
+      return (
+        <View
+          style={{
+            direction: "ltr",
+            flexDirection: "row",
+            alignItems: "flex-start",
+            gap: 4,
+          }}
+        >
+          <View style={{ paddingTop: 10 }}>{grouped(x)}</View>
+          {typeof exponent === "number"
+            ? glyph(digits(exponent), 15)
+            : draw(exponent)}
+        </View>
       );
+    }
     case "negative":
       return row(glyph("−"), grouped(x));
     case "group":
@@ -116,6 +123,7 @@ function draw(e: Expr): React.ReactNode {
           <View
             style={{
               height: 2,
+              marginVertical: 4,
               alignSelf: "stretch",
               backgroundColor: colors.ink,
             }}
@@ -155,6 +163,7 @@ export function Formula({ expr }: { expr: Expr }) {
         accessibilityLabel={say(expr)}
       >
         <View
+          aria-hidden
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >

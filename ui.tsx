@@ -168,6 +168,7 @@ export function Button({
         </View>
       ) : content ? (
         <View
+          aria-hidden
           accessible={false}
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
@@ -203,6 +204,7 @@ export function Figure({ q }: { q: Question }) {
   return (
     <View style={styles.card}>
       <View
+        aria-hidden
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
         style={{ gap: 10 }}
