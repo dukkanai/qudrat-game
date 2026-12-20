@@ -52,13 +52,13 @@ function Rules() {
         ابدأ من ١ واتبع الأرقام المتعرّجة. تفوز حين تصل إلى ٣٦ أو تتجاوزها.
       </Line>
       <Line>
-        السؤال بدل النرد. عند الصواب تتقدّم بوزنه، خانة للسهل وخانتين للمتوسط
-        وثلاثًا للصعب.
+        أجب بدل رمي النرد. عند الصواب تتقدّم خانة للسهل وخانتين للمتوسط وثلاث
+        خانات للصعب.
       </Line>
       <Line bold>إذا أخطأت تبقى مكانك وتواصل اللعب.</Line>
       <Line>
-        اصعد عند الوقوف على قاعدة سلم. لا تهبط إلا إذا وقفت على رأس ثعبان.
-        المرور لا يحرّكك، والنقل مرة واحدة في الدور.
+        تصعد إذا توقّفت عند قاعدة سلّم، ولا تهبط إلا إذا توقّفت عند رأس ثعبان.
+        المرور بهما لا يغيّر مكانك، والانتقال مرة واحدة في كل دور.
       </Line>
       <Line size={16}>
         تُحفظ اللعبة على الجهاز ولا تُحتسب ضمن إتقان المهارات أو أخطائي.
@@ -79,13 +79,8 @@ function Card({
   const { width, fontScale } = useWindowDimensions();
   const q = snakeQuestion(state),
     i = state.choice;
-  const weight =
-    difficulty[q.level] +
-    " · الوزن " +
-    d(q.level) +
-    " · تتقدّم " +
-    distance[q.level] +
-    " عند الصواب";
+  const instruction =
+    difficulty[q.level] + " · تتقدّم " + distance[q.level] + " عند الصواب";
   return (
     <>
       {i === null ? (
@@ -95,7 +90,7 @@ function Card({
             label={[q.prompt, q.format?.alt].filter(Boolean).join(" ")}
           />
           <Line bold color={c.sea}>
-            {weight}
+            {instruction}
           </Line>
         </>
       ) : (
@@ -191,8 +186,7 @@ export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
     mark(true);
     fail("");
     const wait = setTimeout(() => {
-      if (alive.current)
-        fail("طال انتظار التخزين المحلي. ستعود عند الفتح إلى آخر حالة محفوظة.");
+      if (alive.current) fail("تأخّر الحفظ. عند العودة ستجد آخر حركة محفوظة.");
     }, 6000);
     let saved;
     try {

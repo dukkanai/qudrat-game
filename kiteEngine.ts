@@ -180,7 +180,12 @@ export function kiteStep(k: Kite, a: KiteAction, s: State): Kite {
       return move(
         k,
         a,
-        k.moves.length === 1 && !k.practice && eligible(s).length > 0,
+        // Offer only a usable reward. Rebuilding older flights in restoreKite
+        // still honours any card that was already offered or answered.
+        k.moves.length === 1 &&
+          !k.practice &&
+          k.winds.slice(2).includes("down") &&
+          eligible(s).length > 0,
       );
     return k;
   }

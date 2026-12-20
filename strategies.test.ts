@@ -11,7 +11,7 @@ test("شروح مستقلة ومراجعة كاملة لبطاقات المعط�
   expect(new Set(bank.map((q) => strategy(q).hint)).size).toBe(bank.length);
   expect(bank.filter((q) => illustrationText(q))).toHaveLength(13);
   expect(Object.keys(reviewed)).toEqual(bank.map((q) => q.id));
-  expect(target(54)).toBe("اكسر رقمك ببلوغ ٦٠ نقطة");
+  expect(target(54)).toBe("اجمع ٦٠ نقطة لتتجاوز رقمك");
   expect(station(100)).toBe("بوابة ١٠٠");
   expect(target(100)).toContain("من جديد");
 });

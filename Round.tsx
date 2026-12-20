@@ -35,7 +35,10 @@ export function Heading({
   useEffect(() => {
     if (!focus) return;
     const frame = requestAnimationFrame(() => {
-      if (ref.current)
+      if (
+        ref.current &&
+        typeof AccessibilityInfo.sendAccessibilityEvent === "function"
+      )
         AccessibilityInfo.sendAccessibilityEvent(ref.current, "focus");
       else AccessibilityInfo.announceForAccessibility(speak(label));
     });
@@ -94,10 +97,10 @@ export function Round({
         : "سُلّم المئة";
   const total = d(g.ids.length);
   const score = g.lesson
-    ? "الإجابات الصحيحة " + d(g.correct) + " من " + total
+    ? "أصبت في " + d(g.correct) + " من " + total
     : d(g.score) + " من ١٠٠ نقطة";
   if (g.done) {
-    const result = g.won ? "فزت بالجولة!" : "خسرت الجولة";
+    const result = g.won ? "فزت بالجولة!" : "انتهت الجولة";
     const formula = solution(q);
     const choice = g.choice!;
     const selected = "اختيارك " + letters[choice] + "، " + q.choices[choice];
@@ -139,7 +142,7 @@ export function Round({
             <Line color={c.wrong} bold>
               {selected}
             </Line>
-            <Line title>لماذا هذه الإجابة غير صحيحة؟</Line>
+            <Line title>أين الخطأ؟</Line>
             <Line>{q.explanations[choice]}</Line>
             <Line title>خطوات الحل</Line>
             <Line>{teaching.worked}</Line>
@@ -215,8 +218,8 @@ export function Round({
           <Heading text="طريقة الحل" label="طريقة الحل" />
           <Line size={16} color={c.muted}>
             {g.lesson
-              ? "بعد فتح الشرح لا تُحتسب الإجابة نجاحًا مستقلًا للإتقان."
-              : "تحصل على النقاط كاملة عند الصواب. بعد فتح الشرح لا تُحتسب الإجابة نجاحًا مستقلًا للإتقان."}
+              ? "مع الشرح، لا يُحسب هذا السؤال ضمن إتقان المهارة."
+              : "إذا أصبت فلك كامل النقاط. مع الشرح، لا يُحسب هذا السؤال ضمن إتقان المهارة."}
           </Line>
           {steps.map((line, i) => (
             <View key={i} style={{ gap: 4 }}>

@@ -106,11 +106,11 @@ test("إغلاق منتصف الحركة بعد ضغطتين ثم فوز بلا 
     fireEvent.press(b);
   });
   await tick(220);
-  expect(screen.getByText("الطائرة في الحركة…")).toBeTruthy();
+  expect(screen.getByText("الطائرة تتحرّك…")).toBeTruthy();
   expect((await saved()).moves).toEqual(["release"]);
   await screen.unmountAsync();
   await open();
-  expect(screen.queryByText("الطائرة في الحركة…")).toBeNull();
+  expect(screen.queryByText("الطائرة تتحرّك…")).toBeNull();
   for (const label of [release, release, release, pull]) await tap(label);
   expect(screen.getByText("بلغت الراية!")).toBeTruthy();
   expect(await saved()).toMatchObject({
@@ -135,45 +135,42 @@ test("إغلاق منتصف الحركة بعد ضغطتين ثم فوز بلا 
   await tap("رياح جديدة");
   expect(await saved()).toMatchObject({ moves: [], best: 5, practice: false });
 });
-test.each(["وزن ١ · سهل", "وزن ٢ · متوسط", "وزن ٣ · صعب"])(
-  "المكافأة الفعلية بعد %s",
-  async (label) => {
-    const before = await eligible();
-    await tap(label);
-    const k = await saved(),
-      q = kiteQuestion(k)!;
-    expect(screen.getByText(q.prompt)).toBeTruthy();
-    await act(async () => {
-      fireEvent.press(
-        screen.getByRole("button", {
-          name: speak(letters[q.answer] + "، " + q.choices[q.answer]),
-        }),
-      );
-    });
-    await tick();
-    await tap("عودة للطيران");
-    if (q.level !== 2) await tap("عاين الهبّة المقبلة");
-    if (q.level !== 1) await tap("سلّح الواقي");
-    await screen.unmountAsync();
-    await open();
-    if (q.level !== 2)
-      expect(screen.getByText("الهَبّة المقبلة هابطة")).toBeTruthy();
-    if (q.level !== 1) expect(screen.getByText(/الواقي مسلّح/)).toBeTruthy();
-    await tap(release);
-    expect((await saved()).height).toBe(q.level === 1 ? 6 : 8);
-    await tap(release);
-    await tap(pull);
-    expect(await saved()).toMatchObject({
-      phase: "won",
-      best: null,
-      boostedBest: 5,
-    });
-    expect(await AsyncStorage.getItem(key)).toBe(before);
-  },
-);
+test.each(["سهل", "متوسط", "صعب"])("المكافأة الفعلية بعد %s", async (label) => {
+  const before = await eligible();
+  await tap(label);
+  const k = await saved(),
+    q = kiteQuestion(k)!;
+  expect(screen.getByText(q.prompt)).toBeTruthy();
+  await act(async () => {
+    fireEvent.press(
+      screen.getByRole("button", {
+        name: speak(letters[q.answer] + "، " + q.choices[q.answer]),
+      }),
+    );
+  });
+  await tick();
+  await tap("عودة للطيران");
+  if (q.level !== 2) await tap("عاين الهبّة المقبلة");
+  if (q.level !== 1) await tap("فعّل الواقي");
+  await screen.unmountAsync();
+  await open();
+  if (q.level !== 2)
+    expect(screen.getByText("الهَبّة المقبلة هابطة")).toBeTruthy();
+  if (q.level !== 1) expect(screen.getByText(/الواقي مفعّل/)).toBeTruthy();
+  await tap(release);
+  expect((await saved()).height).toBe(q.level === 1 ? 6 : 8);
+  await tap(release);
+  await tap(pull);
+  expect(await saved()).toMatchObject({
+    phase: "won",
+    best: null,
+    boostedBest: 5,
+  });
+  expect(await AsyncStorage.getItem(key)).toBe(before);
+});
 test("خطأ البطاقة محفوظ مع التفسير بلا تكلفة ثم مسح صريح", async () => {
   const before = await eligible();
-  await tap("وزن ٣ · صعب");
+  await tap("صعب");
   const q = kiteQuestion(await saved())!,
     i = (q.answer + 1) % 4;
   await act(async () => {
@@ -223,12 +220,12 @@ test.each(["main", "mistakes"])(
     await AsyncStorage.setItem("solo-reduce-motion-v1", "1");
     await open();
     await tap(pull, 0);
-    expect(screen.queryByText("الطائرة في الحركة…")).toBeNull();
+    expect(screen.queryByText("الطائرة تتحرّك…")).toBeNull();
     await tick();
     await tap(release);
     expect((await saved()).phase).toBe("play");
     await tap("الرئيسية");
-    await tap("متابعة اللعب");
+    await tap(mode === "main" ? "متابعة جولة المئة" : "متابعة تحدّي أخطائي");
     expect(screen.getByText(current(active).prompt)).toBeTruthy();
     expect(await AsyncStorage.getItem(key)).toBe(JSON.stringify(active));
   },

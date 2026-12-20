@@ -219,7 +219,13 @@ test.each(["main", "skill", "mistakes"])(
     await tap("تقدّمي");
     await tap("إعدادات");
     await tap("ألعاب");
-    await tap("متابعة اللعب");
+    await tap(
+      mode === "main"
+        ? "متابعة جولة المئة"
+        : mode === "skill"
+          ? "متابعة تدريب النسبة المئوية"
+          : "متابعة تحدّي أخطائي",
+    );
     expect(
       screen.getByTestId("route-" + mode, { includeHiddenElements: true }),
     ).toBeTruthy();
@@ -258,7 +264,9 @@ test("الرجوع بعد بطء الحفظ ينتظر الحركة المعلّ
     fireEvent.press(hit);
   });
   await tick(6100);
-  expect(screen.getByText(/طال انتظار/)).toBeTruthy();
+  expect(
+    screen.getByText("تأخّر الحفظ. عند العودة ستجد آخر حركة محفوظة."),
+  ).toBeTruthy();
   await tap("الرئيسية");
   await tap("السلم والثعبان");
   expect(screen.getByText("جارٍ تجهيز اللوحة")).toBeTruthy();

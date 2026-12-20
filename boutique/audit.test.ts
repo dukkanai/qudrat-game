@@ -123,3 +123,20 @@ test("ثلاثة حلول مستقلة لكل طلب واثنا عشر طقما 
   expect(seen.size).toBeGreaterThanOrEqual(300);
   expect(outfits.flatMap((set, id) => (set.size < 12 ? [id] : []))).toEqual([]);
 });
+
+test("يتبع العقد عمق الثوب ويتسع للشال مع بقاء نقطة التعليق ثابتة", () => {
+  const id = catalog.find((p) => p.slot === "jewel")!.id;
+  function depth(outer: boolean) {
+    const points = garment(id, 3, outer).flatMap(([a, b, c]) => [a, b, c]);
+    return [
+      Math.min(...points.map((p) => p[2])),
+      Math.max(...points.map((p) => p[2])),
+    ];
+  }
+  const dress = depth(false),
+    scarf = depth(true);
+  expect(dress[0]).toBe(scarf[0]);
+  expect(dress[1]).toBeGreaterThan(14);
+  expect(dress[1]).toBeLessThan(19);
+  expect(scarf[1]).toBeGreaterThan(21);
+});

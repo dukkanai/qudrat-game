@@ -270,6 +270,20 @@ export function Presentation({ q }: { q: Question }) {
       style={{ padding: 8, gap: 8, borderRadius: 16, backgroundColor: "white" }}
     >
       {f.panel && <Picture panel={f.panel} />}
+      {f.terms?.some(
+        (term) =>
+          Array.isArray(term) &&
+          term[0] === "<" &&
+          term
+            .slice(1)
+            .some(
+              (side) => Array.isArray(side) && ["−", "group"].includes(side[0]),
+            ),
+      ) && (
+        <Line size={16} color={c.muted}>
+          اقرأ العمليات داخل الأقواس من اليمين.
+        </Line>
+      )}
       {f.terms && (
         <View style={sequence ? [row, { flexWrap: "wrap" }] : { gap: 6 }}>
           {f.terms.map((v, i) => (
@@ -308,8 +322,10 @@ export function OptionContent(q: Question, i: number) {
     );
   if (expr !== undefined)
     return (
-      <View style={row}>
-        <Line bold>{letters[i]}</Line>
+      <View style={[row, { gap: 12 }]}>
+        <Line bold color={c.sea}>
+          {letters[i]}
+        </Line>
         <MathOption expr={expr} />
       </View>
     );

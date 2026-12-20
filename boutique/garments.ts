@@ -26,7 +26,16 @@ function tint(color: string, amount: number) {
   );
 }
 
-export function garment(id: number, variant: number): Mesh {
+// A scarf or cape needs more clearance than the basic bodice.
+export function hasOuterLayer(id: number) {
+  const { slot } = catalog[id];
+  if (slot === "scarf") return true;
+  if (slot !== "top" && slot !== "dress" && slot !== "abaya") return false;
+  const count = slot === "abaya" ? 8 : 6;
+  return cuts[id] % count === 3 || Math.floor(cuts[id] / count) === 5;
+}
+
+export function garment(id: number, variant: number, outerLayer = false): Mesh {
   const { slot } = catalog[id],
     cut = cuts[id],
     color = variants[variant].color;
@@ -184,7 +193,7 @@ export function garment(id: number, variant: number): Mesh {
         shape === 5 ? 0.08 : 0.025,
       );
     }
-    if (shape === 3 || detail === 5)
+    if (hasOuterLayer(id))
       cloth(
         [
           [detail === 5 ? 116 : 126, 30, 17],
@@ -563,17 +572,20 @@ export function garment(id: number, variant: number): Mesh {
     const shape = cut % 6,
       detail = Math.floor(cut / 6);
     const y = [115, 117, 111, 118, 121, 113][detail];
+    const collar = outerLayer ? 17 : 9;
+    const chest = outerLayer ? 23 : 14;
+    const pendant = outerLayer ? 22 : 16;
     function chain(h: number, w: number, r: number, c: string) {
       piping(
         [
           [-6, 143, 0],
           [0, 143, -8],
           [6, 143, 0],
-          [w, 138, 17],
-          [w * 0.73, 130, 23],
-          [0, h, 22],
-          [-w * 0.73, 130, 23],
-          [-w, 138, 17],
+          [w, 138, collar],
+          [w * 0.73, 130, chest],
+          [0, h, pendant],
+          [-w * 0.73, 130, chest],
+          [-w, 138, collar],
           [-6, 143, 0],
         ],
         r,
@@ -587,20 +599,24 @@ export function garment(id: number, variant: number): Mesh {
       for (const s of sides)
         for (let i = 1; i <= 4; i++)
           gem(
-            [s * i * 1.46, y + ((130 - y) * i) / 5, 22 - 0.4 * i],
+            [
+              s * i * 1.46,
+              y + ((130 - y) * i) / 5,
+              pendant + ((chest - pendant) * i) / 5,
+            ],
             [1.45, 1.45, 1.45],
             i % 2 ? color : pearl,
           );
     if (detail === 3)
-      for (const s of sides) gem([s * 6, 125, 21], [2, 3, 2], color);
+      for (const s of sides) gem([s * 6, 125, chest], [2, 3, 2], color);
     const cy = y - 5;
     if (shape === 0 || shape === 3)
       add(
         loft(
           [
-            [y - 10, 0, 0, 0, 22],
-            [cy - (shape === 0 ? 2 : 0), 4, 2, 0, 22],
-            [y, 0, 0, 0, 22],
+            [y - 10, 0, 0, 0, pendant],
+            [cy - (shape === 0 ? 2 : 0), 4, 2, 0, pendant],
+            [y, 0, 0, 0, pendant],
           ],
           color,
           shape === 0 ? 10 : 4,
@@ -610,25 +626,25 @@ export function garment(id: number, variant: number): Mesh {
       const count = shape === 1 ? 6 : 3;
       for (let i = 0; i < count; i++) {
         const a = (2 * PI * i) / count;
-        gem([3 * sin(a), cy + 3 * cos(a), 22], [2.5, 2.5, 2], color);
+        gem([3 * sin(a), cy + 3 * cos(a), pendant], [2.5, 2.5, 2], color);
       }
-      gem([0, cy, 24], [2, 2, 2]);
+      gem([0, cy, pendant + 2], [2, 2, 2]);
     }
     if (shape === 2 || shape === 5) {
       const path: Point[] = [];
       for (let i = 0; i <= 20; i++) {
         const a = (2 * PI * i) / 20,
           r = shape === 5 && i % 2 ? 2.7 : 5;
-        path.push([r * sin(a), cy + r * cos(a), 22]);
+        path.push([r * sin(a), cy + r * cos(a), pendant]);
       }
       piping(path, 1.2, color);
-      gem([0, cy, 22], [1.5, 1.5, 1.5]);
+      gem([0, cy, pendant], [1.5, 1.5, 1.5]);
     }
-    gem([0, y, 22], [1.4, 1.4, 1.4]);
+    gem([0, y, pendant], [1.4, 1.4, 1.4]);
     if (variant % 4 === 3 || variant === 12)
       for (const s of sides)
         gem(
-          [s * 3, y + (130 - y) * 0.41, 21],
+          [s * 3, y + (130 - y) * 0.41, pendant],
           [1.3, 1.3, 1.3],
           variant === 12 ? gold : pearl,
         );

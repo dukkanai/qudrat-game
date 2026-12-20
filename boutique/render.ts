@@ -9,7 +9,7 @@ import {
   tube,
   unit,
 } from "./geometry";
-import { garment } from "./garments";
+import { garment, hasOuterLayer } from "./garments";
 
 const brass = "#eeb878";
 function form(): Mesh {
@@ -194,8 +194,9 @@ export function render(
   thumbnail = false,
 ) {
   const clothes: Mesh = [];
+  const outerLayer = pieces.some(({ id }) => hasOuterLayer(id));
   for (const piece of pieces)
-    for (const triangle of garment(piece.id, piece.variant))
+    for (const triangle of garment(piece.id, piece.variant, outerLayer))
       clothes.push(triangle);
   let center: Point = [0, 72, 0],
     distance = 355,

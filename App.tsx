@@ -25,6 +25,7 @@ import { afterSnakeWrite, snakeKey } from "./snakeStorage";
 import { BoutiqueScreen } from "./boutique/BoutiqueScreen";
 import { afterBoutiqueWrite, boutiqueKey } from "./boutique/storage";
 import { KiteScreen } from "./KiteScreen";
+import { TapGuard } from "./TapGuard";
 import { useMotion } from "./useMotion";
 import { useSound } from "./useSound";
 
@@ -38,6 +39,7 @@ const transitionMs = 600;
 function Solo() {
   const [state, set] = useState<State>();
   const [expanded, expand] = useState<number>();
+  const pendingLesson = useRef<number | undefined>(undefined);
   const [page, go] = useState<Page>("home");
   const tab =
     page === "home" || page === "skills" || page === "settings"
@@ -58,6 +60,11 @@ function Solo() {
   const motion = useMotion();
   const g = state?.game;
   const active = g && !g.done;
+  const gameName = g?.lesson
+    ? "تدريب " + skills[g.lesson]
+    : g?.mode === "mistakes"
+      ? "تحدّي أخطائي"
+      : "جولة المئة";
   const showingSuccess = transition && !g?.done;
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
@@ -96,7 +103,7 @@ function Solo() {
     const timeout = setTimeout(
       () =>
         fail(
-          "طال انتظار التخزين المحلي. إذا استمر الانتظار، أغلق التطبيق وافتحه للتحقق من آخر تقدم محفوظ.",
+          "تأخّر الحفظ. إذا طال الانتظار، أعد فتح التطبيق لتراجع آخر تقدّم محفوظ.",
         ),
       6000,
     );
@@ -258,20 +265,26 @@ function Solo() {
                   <Line title size={32} color="white">
                     من سيقفل القدرات؟
                   </Line>
-                  <Ladder state={state} home />
-                  <Line color="white">
-                    ١٥ سؤالًا بلا مؤقّت. أول خطأ ينهي الجولة. اجمع ١٠٠ نقطة لتفوز!
-                  </Line>
                   {g && (
                     <Button
                       hero
-                      label={active ? "متابعة اللعب" : "آخر نتيجة"}
-                      press={() => {
-                        go("play");
-                      }}
+                      label={(active ? "متابعة " : "نتيجة ") + gameName}
+                      press={() => go("play")}
                     />
                   )}
-                  <Button hero label="ابدأ جولة المئة" press={() => begin()} />
+                  <Ladder state={state} home />
+                  <Line color="white">
+                    اجمع ١٠٠ نقطة في ١٥ سؤالًا بلا مؤقّت. أول خطأ ينهي الجولة.
+                  </Line>
+                  <Button
+                    hero
+                    label={
+                      active && g.mode === "main"
+                        ? "ابدأ جولة المئة من جديد"
+                        : "ابدأ جولة المئة"
+                    }
+                    press={() => begin()}
+                  />
                 </View>
                 {state.previousBest > 0 && (
                   <Line size={16}>
@@ -289,19 +302,25 @@ function Solo() {
                   press={() => go("skills")}
                 />
                 <Button
-                  label="تحدّي أخطائي"
+                  label={
+                    active && g.mode === "mistakes"
+                      ? "ابدأ تحدّي أخطائي من جديد"
+                      : "تحدّي أخطائي"
+                  }
                   disabled={state.errors.length === 0}
                   press={() => begin("mistakes")}
                 />
-                {state.errors.length > 0 && (
+                {state.mistakesBest > 0 && (
                   <Line bold>
-                    {"أفضل تحدّي لأخطائي " + d(state.mistakesBest) + " من ١٠٠"}
+                    {"أفضل نتيجة في تحدّي أخطائي " +
+                      d(state.mistakesBest) +
+                      " من ١٠٠"}
                   </Line>
                 )}
                 <Line size={16} color={c.muted}>
                   {state.errors.length
-                    ? "١٥ سؤالًا تبدأ بأخطائك في كل مستوى وتكتمل بأسئلة قريبة منها."
-                    : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
+                    ? "١٥ سؤالًا من أخطائك وأسئلة أخرى. أول خطأ ينهي التحدّي."
+                    : "يُفتح بعد أول خطأ."}
                 </Line>
                 <Button primary label="خيط الريح" press={() => go("kite")} />
                 <Button
@@ -327,7 +346,7 @@ function Solo() {
                     motion.system
                       ? "تقليل الحركة مفعّل من الجهاز"
                       : motion.reduced
-                        ? "استعادة حركة الأزرار"
+                        ? "استعادة الحركة"
                         : "تقليل الحركة"
                   }
                   disabled={motion.system}
@@ -359,15 +378,16 @@ function Solo() {
             {page === "replace" && (
               <>
                 <Line title>
-                  بدء تدريب أو جولة جديدة ينهي اللعب الحالي. تبقى أخطاؤك وتقدّم
-                  المهارات محفوظين.
+                  {"هل تريد إنهاء " +
+                    gameName +
+                    " والبدء من جديد؟ تبقى أخطاؤك وتقدّمك في المهارات محفوظين."}
                 </Line>
                 <Button
                   primary
-                  label="إنهاء الحالي والبدء"
+                  label="إنهاء اللعب والبدء من جديد"
                   press={() => persist(replacement)}
                 />
-                <Button label="استئناف الحالي" press={() => go("play")} />
+                <Button label={"متابعة " + gameName} press={() => go("play")} />
               </>
             )}
             {page === "play" && g && (
@@ -399,16 +419,29 @@ function Solo() {
                   تقدّمي في المهارات
                 </Line>
                 <Line>
-                  أجب عن خمسة أسئلة متتالية لتفوز. أول خطأ ينهي التحدّي. يعتمد
-                  الإتقان على حل ستة أسئلة جديدة من أول محاولة دون شرح في جلستين
-                  على الأقل.
+                  أجب عن ٥ أسئلة متتالية إجابة صحيحة لتفوز. أول خطأ ينهي التحدّي.
+                  لإتقان المهارة، حلّ ٦ أسئلة جديدة من أول محاولة دون شرح في
+                  جلستين على الأقل.
                 </Line>
                 {Object.keys(skills)
                   .map(Number)
                   .map((l) => {
                     const t = stats(state, l);
                     return (
-                      <View style={s.card} key={l}>
+                      <View
+                        style={s.card}
+                        key={l}
+                        onLayout={({ nativeEvent }) => {
+                          // Measure after the previous lesson has collapsed.
+                          if (expanded !== l || pendingLesson.current !== l)
+                            return;
+                          pendingLesson.current = undefined;
+                          scroll.current?.scrollTo({
+                            y: nativeEvent.layout.y,
+                            animated: false,
+                          });
+                        }}
+                      >
                         <Line bold color={c.sea}>
                           {"الدرس " + d(l) + " · " + t.label}
                         </Line>
@@ -429,7 +462,11 @@ function Solo() {
                               ? "أخفِ مهارات الدرس "
                               : "اختر مهارة من الدرس ") + d(l)
                           }
-                          press={() => expand(expanded === l ? undefined : l)}
+                          press={() => {
+                            const next = expanded === l ? undefined : l;
+                            pendingLesson.current = next;
+                            expand(next);
+                          }}
                         />
                         {expanded === l && (
                           <>
@@ -505,7 +542,9 @@ export default function App() {
       <SafeAreaView style={s.page}>
         <StatusBar barStyle="dark-content" />
         <Boundary>
-          <Solo />
+          <TapGuard>
+            <Solo />
+          </TapGuard>
         </Boundary>
       </SafeAreaView>
     </SafeAreaProvider>

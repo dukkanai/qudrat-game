@@ -7,13 +7,19 @@ import { Diagram } from "./Diagram";
 import { letters } from "./reading";
 import { strategy } from "./strategies";
 import { State } from "./engine";
-import { availableLevels, Kite, KiteAction, kiteQuestion } from "./kiteEngine";
+import {
+  availableLevels,
+  Kite,
+  KiteAction,
+  kiteQuestion,
+  remaining,
+} from "./kiteEngine";
 
-const weights = ["", "وزن ١ · سهل", "وزن ٢ · متوسط", "وزن ٣ · صعب"];
+const levelsText = ["", "سهل", "متوسط", "صعب"];
 const rewards = [
   "",
   "عاين الهبّة المقبلة مرةً قبل قرارك ما دام النوعان باقيين.",
-  "سلّح الواقي لتخسر مترين بدل أربعة عند الإرخاء في هبّة هابطة واحدة.",
+  "فعّل الواقي لتخسر مترين بدل أربعة عند الإرخاء في هبّة هابطة واحدة.",
   "معاينة واحدة وواقٍ واحد. اختر وقت كل منهما على حدة.",
 ];
 
@@ -29,6 +35,8 @@ export function KiteCard({
   disabled: boolean;
 }) {
   const { width, fontScale } = useWindowDimensions();
+  // Build 6 could pause on a card with only upward gusts left.
+  const onlyUp = remaining(k).down === 0;
   const skip = (
     <Button
       label="واصل بلا بطاقة"
@@ -54,16 +62,20 @@ export function KiteCard({
           استراحة الريح
         </Line>
         <Line>
-          بطاقة واحدة من محاولاتك السابقة. اختر وزنًا لتكسب ميزته عند الصواب.
-          الخطأ لا يكلّفك هبّة أو ارتفاعًا، والإجابة لا تدخل في الإتقان.
+          {onlyUp
+            ? "بقيت هبّات صاعدة فقط. يمكنك مراجعة سؤال سابق بلا مكافأة أو متابعة الطيران."
+            : "اختر مستوى سؤال من محاولاتك السابقة. إذا أصبت، تكسب ميزة تساعدك في الطيران."}
+        </Line>
+        <Line size={16}>
+          الخطأ لا يكلّفك هبّة أو ارتفاعًا. لا تُحسب الإجابة ضمن الإتقان.
         </Line>
         {skip}
         {levels.map((level) => (
           <View key={level} style={s.card}>
-            <Line>{rewards[level]}</Line>
+            {!onlyUp && <Line>{rewards[level]}</Line>}
             <Button
               primary
-              label={weights[level]}
+              label={levelsText[level]}
               disabled={disabled}
               press={() => send({ level })}
             />
@@ -79,7 +91,7 @@ export function KiteCard({
   return (
     <>
       <Line title color={c.sea}>
-        {weights[q.level]}
+        {levelsText[q.level]}
       </Line>
       {choice !== null && (
         <Line title size={22} color={correct ? c.sea : c.wrong}>
@@ -87,7 +99,11 @@ export function KiteCard({
         </Line>
       )}
       {correct ? (
-        <Line>{rewards[q.level]}</Line>
+        <Line>
+          {onlyUp
+            ? "بقيت هبّات صاعدة فقط. لا تحتاج إلى معاينة أو واقٍ."
+            : rewards[q.level]}
+        </Line>
       ) : (
         <>
           <Line bold>{q.prompt}</Line>
@@ -105,6 +121,7 @@ export function KiteCard({
                     : OptionContent(q, i)
                 }
                 label={letters[i] + "، " + x}
+                hint="تنشيط الخيار يعتمد الإجابة فورًا"
                 disabled={disabled}
                 press={() => send({ choice: i })}
               />

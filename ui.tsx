@@ -1,5 +1,6 @@
+import { GamePressable } from "./TapGuard";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { alternative, digits, speak } from "./reading";
 import type { Question } from "./engine";
 
@@ -114,7 +115,7 @@ export function Button({
         ? colors.sea
         : "white";
   return (
-    <Pressable
+    <GamePressable
       accessibilityLanguage="ar-SA"
       accessibilityRole="button"
       accessible
@@ -162,7 +163,7 @@ export function Button({
           {label}
         </Line>
       )}
-    </Pressable>
+    </GamePressable>
   );
 }
 export function Meter({ ratio }: { ratio: number }) {

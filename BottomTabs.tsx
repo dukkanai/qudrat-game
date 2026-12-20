@@ -1,7 +1,7 @@
+import { GamePressable } from "./TapGuard";
 import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
-  Pressable,
   StyleSheet,
   useWindowDimensions,
   Text,
@@ -109,7 +109,7 @@ export function BottomTabs({
         const selected = id === current;
         const color = selected ? c.ink : "white";
         return (
-          <Pressable
+          <GamePressable
             key={id}
             accessible
             accessibilityLanguage="ar-SA"
@@ -130,7 +130,7 @@ export function BottomTabs({
           >
             <Icon tab={id} color={color} />
             <Text style={[s.label, { color }]}>{label}</Text>
-          </Pressable>
+          </GamePressable>
         );
       })}
     </View>

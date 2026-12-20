@@ -1,5 +1,6 @@
+import { GamePressable } from "../TapGuard";
 import React, { useState } from "react";
-import { Pressable, View, useWindowDimensions } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { Button, Line, colors as c, styles as s } from "../ui";
 import { digits as d } from "../reading";
 import { catalog, variants, styles, type Slot } from "./catalog";
@@ -66,7 +67,7 @@ function Tool({
   color?: string;
 }) {
   return (
-    <Pressable
+    <GamePressable
       onPress={press}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -96,7 +97,7 @@ function Tool({
       <Line size={16} color={chosen ? "white" : plum} bold>
         {label}
       </Line>
-    </Pressable>
+    </GamePressable>
   );
 }
 function Rack({ state: b, send, busy }: Controls) {
@@ -162,7 +163,7 @@ function Rack({ state: b, send, busy }: Controls) {
                     : "";
           const meta = styles[i.style] + " · " + money(i.price);
           return (
-            <Pressable
+            <GamePressable
               key={i.id}
               disabled={busy}
               onPress={() => send({ pick: i.id })}
@@ -197,7 +198,7 @@ function Rack({ state: b, send, busy }: Controls) {
                   {tag}
                 </Line>
               )}
-            </Pressable>
+            </GamePressable>
           );
         })}
       </View>

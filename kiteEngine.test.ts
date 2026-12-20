@@ -196,3 +196,29 @@ test("حجب الشرح أثناء تدريب المهارة يحتفظ بالم
   expect(restoreKite(JSON.stringify(resumed), initial())).toEqual(resumed);
   expect(restoreKite(JSON.stringify(solved), initial())).toEqual(solved);
 });
+
+test("بعد هبّتين هابطتين لا نعد بمكافأة غير قابلة للاستخدام ونستعيد البطاقة القديمة", () => {
+  const flight = step(
+    startKite(["down", "down", "up", "up", "up"]),
+    "tighten",
+    "tighten",
+  );
+  expect(flight).toMatchObject({ phase: "play", height: 6 });
+  const old = { ...flight, phase: "offer" };
+  const restored = restoreKite(JSON.stringify(old), solo);
+  expect(restored).toEqual(old);
+  const question = step(restored, { level: 1 });
+  const finished = step(
+    question,
+    { choice: kiteQuestion(question)!.answer },
+    "continue",
+    "release",
+    "release",
+  );
+  expect(finished).toMatchObject({
+    phase: "won",
+    height: 16,
+    best: 4,
+    boostedBest: null,
+  });
+});

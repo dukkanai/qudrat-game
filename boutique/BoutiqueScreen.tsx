@@ -69,7 +69,7 @@ function Visit({ state: b, busy, send }: Controls) {
   const special = permanent < catalog.length ? catalog[permanent].name : null;
   const award = [
     "رف ترشيحات بالطابع المطلوب" +
-      (borrowed ? " وإعارة حتى " + d(borrowed) + " تصاميم حتى التسليم" : ""),
+      (borrowed ? " وإعارة " + d(borrowed) + " تصاميم حتى التسليم" : ""),
     "خصم ١٠٪ أو تبديل القطعة المطلوبة وتحديث الميزانية",
     (special ? "فتح " + special + " دائمًا و" : "") +
       "نقشة تطريز السلطان لهذه الطلبية",
@@ -122,6 +122,9 @@ function Visit({ state: b, busy, send }: Controls) {
                 " وتصبح الميزانية " +
                 d(alt.budget) +
                 " ريالًا."}
+            </Line>
+            <Line size={16}>
+              نخصم ١٠٪ من الإجمالي ونحذف كسور الريال من مبلغ الخصم.
             </Line>
             <Button
               primary

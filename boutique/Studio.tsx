@@ -1,5 +1,6 @@
+import { GamePressable } from "../TapGuard";
 import React, { memo, useMemo } from "react";
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import { render } from "./render";
 
 type Piece = { id: number; variant: number };
@@ -76,7 +77,7 @@ export function Studio({
                 {label}
               </Text>
             )}
-            <Pressable
+            <GamePressable
               accessibilityRole="button"
               accessibilityLabel={
                 "تدوير المجسّم " +
@@ -96,7 +97,7 @@ export function Studio({
               <Text style={{ color: "#fff", fontSize: 26 }}>
                 {step > 0 ? "↻" : "↺"}
               </Text>
-            </Pressable>
+            </GamePressable>
           </React.Fragment>
         ))}
       </View>

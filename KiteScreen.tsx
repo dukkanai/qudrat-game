@@ -22,7 +22,7 @@ const record = (n: number | null) =>
   n === null ? "لم تفز بعد" : d(n) + " هبّات";
 
 function outcome(k: Kite) {
-  if (!k.last) return "أوصل الطائرة راية ١٤ مترًا في خمس هبّات.";
+  if (!k.last) return "أوصل الطائرة إلى راية ١٤ مترًا في خمس هبّات.";
   const i = k.moves.length - 1;
   const delta = k.height - k.last.from;
   const change =
@@ -42,7 +42,8 @@ function outcome(k: Kite) {
 type Controls = { k: Kite; send: (a: KiteAction) => void; disabled: boolean };
 function Decisions({ k, send, disabled }: Controls) {
   const { width, fontScale } = useWindowDimensions();
-  const armed = k.shield === "armed";
+  const hasDown = remaining(k).down > 0;
+  const armed = k.shield === "armed" && hasDown;
   return (
     <>
       {k.preview === "ready" && canPeek(k) && (
@@ -57,17 +58,17 @@ function Decisions({ k, send, disabled }: Controls) {
           {"الهَبّة المقبلة " + direction(k.winds[k.moves.length])}
         </Line>
       )}
-      {(armed || k.shield === "ready") && (
+      {(armed || (k.shield === "ready" && hasDown)) && (
         <>
           <Button
-            label={armed ? "الواقي مسلّح · ألغِ التسليح" : "سلّح الواقي"}
+            label={armed ? "الواقي مفعّل · أوقفه" : "فعّل الواقي"}
             disabled={disabled}
             press={() => send("toggle")}
           />
           <Line size={16}>
             {armed
-              ? "يعمل مرة عند الإرخاء مع الهابطة فقط. يبقى مسلّحًا مع الشدّ أو الصعود."
-              : "سلّحه قبل الإرخاء لتقليل الهبوط من ٤ م إلى ٢ م مرة واحدة."}
+              ? "يعمل مرة عند الإرخاء مع الهابطة فقط. يبقى مفعّلًا مع الشدّ أو الصعود."
+              : "فعّله قبل الإرخاء لتقليل الهبوط من ٤ م إلى ٢ م مرة واحدة."}
           </Line>
         </>
       )}
@@ -201,10 +202,7 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
     mark(true);
     fail("");
     const wait = setTimeout(() => {
-      if (alive.current)
-        fail(
-          "طال انتظار التخزين المحلي. عند إغلاق التطبيق ستعود إلى آخر قرار محفوظ.",
-        );
+      if (alive.current) fail("تأخّر الحفظ. عند العودة ستجد آخر قرار محفوظ.");
     }, 6000);
     let saved: Kite;
     try {
@@ -235,7 +233,8 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
       scroll.current?.scrollTo({ y: 0, animated: false });
     // Only animate committed moves. Cold starts always display the final position.
     if (action === "release" || action === "tighten") {
-      animate(true);
+      if (reduced) landed();
+      else animate(true);
       return;
     }
     if (!change) {
@@ -304,7 +303,7 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
               </>
             )}
             {moving ? (
-              <Line>الطائرة في الحركة…</Line>
+              <Line>الطائرة تتحرّك…</Line>
             ) : k.phase === "play" ? (
               <Decisions k={k} send={send} disabled={busy} />
             ) : k.phase === "won" || k.phase === "lost" ? (

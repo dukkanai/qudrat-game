@@ -16,7 +16,7 @@ export function target(best: number) {
   const next = stops.find((n) => n > best);
   if (!next) return "بلغت بوابة ١٠٠. هل تفتحها من جديد؟";
   if (!best) return "سجّل أول رقم لك على سُلّم المئة";
-  return "اكسر رقمك ببلوغ " + d(next) + (next <= 10 ? " نقاط" : " نقطة");
+  return "اجمع " + d(next) + (next <= 10 ? " نقاط" : " نقطة") + " لتتجاوز رقمك";
 }
 
 function Rungs({ score, best }: { score: number; best: number }) {
@@ -101,7 +101,7 @@ export function Ladder({
       <Rungs score={score} best={previous} />
       {home && (
         <Line size={16}>
-          ابدأ بالإحماء. عند ٢٠ يبدأ التحدّي، وعند ٥٠ يبدأ الحسم. افتح بوابة ١٠٠.
+          ابدأ بالإحماء، ثم التحدّي عند ٢٠ نقطة، والحسم عند ٥٠.
         </Line>
       )}
       {!home && (
@@ -109,20 +109,15 @@ export function Ladder({
           {station(score)}
         </Line>
       )}
-      <Line size={15} color={c.muted}>
-        {home
-          ? "أفضل جولة عادية   " + d(score) + " من ١٠٠   ·   " + station(score)
-          : ahead
-            ? previous
+      {(previous > 0 || (home && state.previousBest > 0)) && (
+        <Line size={15} color={c.muted}>
+          {home
+            ? "أفضل نتيجة في جولة المئة " + d(score) + " من ١٠٠"
+            : ahead
               ? "تجاوزت رقمك السابق " + d(previous)
-              : "تتقدّم على السُلّم"
-            : (g!.mode === "mistakes"
-                ? "أفضل تحدّي لأخطائي   "
-                : "أفضل جولة عادية   ") +
-              d(previous) +
-              " من ١٠٠   ·   " +
-              station(previous)}
-      </Line>
+              : "أفضل نتيجة لك هنا " + d(previous) + " من ١٠٠"}
+        </Line>
+      )}
       {home && <Line bold>{target(score)}</Line>}
     </View>
   );
