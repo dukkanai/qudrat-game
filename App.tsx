@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, StatusBar, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
+  bank,
   initial as initialState,
   start,
   startMistakes,
@@ -16,16 +17,22 @@ import { Button, colors as c, Line, ReducedMotion, styles as s } from "./ui";
 import { Round, skills } from "./Round";
 import { ThemeBackdrop } from "./Scenery";
 import { Ladder } from "./Ladder";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { kiteKey } from "./kiteStorage";
+import { KiteScreen } from "./KiteScreen";
 import { useMotion } from "./useMotion";
 import { useSound } from "./useSound";
 
-type Page = "home" | "skills" | "play" | "replace" | "clear";
-type Action = "save" | "answer" | "hint";
+import existing from "./legacySkills.json";
+const legacy: Record<string, string> = existing;
+type Page = "kite" | "home" | "skills" | "play" | "replace" | "clear";
+type Action = "reset" | "save" | "answer" | "hint";
 type Pending = { value: State; action: Action };
 const transitionMs = 600;
 
 function Solo() {
   const [state, set] = useState<State>();
+  const [expanded, expand] = useState<number>();
   const [page, go] = useState<Page>("home");
   const [error, fail] = useState("");
   const [help, showHelp] = useState(false);
@@ -67,6 +74,7 @@ function Solo() {
     let saved: State;
     try {
       if (value) {
+        if (action === "reset") await AsyncStorage.removeItem(kiteKey);
         await write(value);
         saved = value;
       } else saved = await read();
@@ -106,10 +114,12 @@ function Solo() {
     }, transitionMs);
     sound.feedback(!saved.game!.done || saved.game!.won, saved.game!.done);
   }
-  function begin(lesson?: number | "mistakes") {
+  function begin(lesson?: number | "mistakes", focusId?: string) {
     if (lock.current || state !== latest.current) return;
     const value =
-      lesson === "mistakes" ? startMistakes(state!) : start(state!, lesson);
+      lesson === "mistakes"
+        ? startMistakes(state!)
+        : start(state!, lesson, focusId);
     if (value === state) return;
     sound.stop();
     if (active) {
@@ -143,6 +153,21 @@ function Solo() {
       {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
     </>
   );
+  if (state && page === "kite") {
+    return (
+      <ReducedMotion.Provider value={motion.reduced}>
+        <KiteScreen
+          solo={state}
+          feedback={sound.feedback}
+          mute={mute}
+          exit={() => {
+            sound.stop();
+            go("home");
+          }}
+        />
+      </ReducedMotion.Provider>
+    );
+  }
   return (
     <ReducedMotion.Provider value={motion.reduced}>
       <ScrollView ref={scroll} contentContainerStyle={s.body}>
@@ -169,7 +194,9 @@ function Solo() {
                         : "مسح التقدم المحلي"
                     }
                     press={() =>
-                      reset ? persist(initialState()) : confirmReset(true)
+                      reset
+                        ? persist(initialState(), "reset")
+                        : confirmReset(true)
                     }
                   />
                 )}
@@ -231,6 +258,7 @@ function Solo() {
                     ? "١٥ سؤالًا تبدأ بأخطائك في كل مستوى وتكتمل بأسئلة قريبة منها."
                     : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
                 </Line>
+                <Button primary label="خيط الريح" press={() => go("kite")} />
                 {mute}
                 <Button
                   label={
@@ -255,7 +283,7 @@ function Solo() {
                 </Line>
                 <Button
                   label="تأكيد حذف التقدّم"
-                  press={() => persist(initialState())}
+                  press={() => persist(initialState(), "reset")}
                 />
               </>
             )}
@@ -313,7 +341,7 @@ function Solo() {
                     return (
                       <View style={s.card} key={l}>
                         <Line bold color={c.sea}>
-                          {t.label}
+                          {"الدرس " + d(l) + " · " + t.label}
                         </Line>
                         <Line>
                           {"المحاولات " +
@@ -326,6 +354,31 @@ function Solo() {
                           primary
                           press={() => begin(l)}
                         />
+                        <Button
+                          label={
+                            (expanded === l
+                              ? "أخفِ مهارات الدرس "
+                              : "اختر مهارة من الدرس ") + d(l)
+                          }
+                          press={() => expand(expanded === l ? undefined : l)}
+                        />
+                        {expanded === l && (
+                          <>
+                            <Line>
+                              تبدأ بسؤال المهارة المختارة ثم تكمل بأربعة أسئلة
+                              أخرى من الدرس نفسه.
+                            </Line>
+                            {bank
+                              .filter((q) => q.lesson === l)
+                              .map((q) => (
+                                <Button
+                                  key={q.id}
+                                  label={q.skill ?? legacy[q.id]}
+                                  press={() => begin(l, q.id)}
+                                />
+                              ))}
+                          </>
+                        )}
                       </View>
                     );
                   })}

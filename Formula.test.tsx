@@ -71,9 +71,11 @@ test("الإجابات المحسوبة حسب الدروس ومطابقة مف�
       (450 * 0.8 * 5) / 9,
     ],
   ];
-  expect(new Set(bank.map((q) => q.prompt)).size).toBe(30);
+  expect(new Set(bank.map((q) => q.prompt)).size).toBe(bank.length);
   for (let level = 1; level <= 3; level++)
-    expect(bank.filter((q) => q.level === level)).toHaveLength(10);
+    expect(bank.slice(0, 600).filter((q) => q.level === level)).toHaveLength(
+      200,
+    );
   answers.forEach((list, k) =>
     list.forEach((n, j) => {
       const q = bank[k * 10 + j];

@@ -22,7 +22,7 @@ test.each(bank)("$id تطابق نص العرض مع النطق قبل الإج�
   );
   expect(n.explanations).toEqual(q.explanations.map(speak));
   expect(n.path).toBe("audio/v" + q.version + "/" + q.id + ".m4a");
-  if (!q.visual) expect(alt).toBe("");
+  if (!q.visual && !q.format) expect(alt).toBe("");
 });
 test("علاقات الرسم والجدول بالترتيب نفسه ودون استنتاجات", () => {
   expect(bank.filter((q) => q.visual).map(alternative)).toEqual([

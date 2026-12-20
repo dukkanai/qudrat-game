@@ -29,7 +29,7 @@ FORBIDDEN = re.compile(
     r"map|sqlite3?|db|m4a|mp3|wav|bak|log)$|^META-INF/[^/]+\.(rsa|dsa|ec|sf)$", re.I
 )
 INTERNAL = re.compile(
-    r"(^|/)(?:\.github|\.codex|\.npmrc|__tests__|node_modules|bank\.json|"
+    r"(^|/)(?:\.github|\.codex|\.npmrc|__tests__|node_modules|curriculum|formats|FORMAT_MATRIX\.csv|SOURCE_MATRIX\.csv|coaching\.json|reviewed\.json|legacySkills\.json|lessons\.json|bank\.json|"
     r"package-lock\.json|scripts\.json|[^/]+\.test\.[jt]sx?)(/|$)", re.I
 )
 

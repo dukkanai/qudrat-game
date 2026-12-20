@@ -1,5 +1,10 @@
 import React, { useEffect, useRef } from "react";
-import { AccessibilityInfo, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { current, State } from "./engine";
 import { digits as d, letters, speak } from "./reading";
 import { Button, colors as c, Figure, Line, Meter, styles as s } from "./ui";
@@ -8,11 +13,10 @@ import { strategy } from "./strategies";
 import { Ladder, station } from "./Ladder";
 import { Illustration } from "./Scenery";
 
-export const skills: Record<number, string> = {
-  18: "النسبة المئوية",
-  19: "التغيّر في الأسعار",
-  20: "التناسب الطردي والعكسي",
-};
+import lessonNames from "./lessons.json";
+import { Presentation, OptionContent } from "./Formats";
+import { Diagram } from "./Diagram";
+export const skills: Record<number, string> = lessonNames;
 
 // Each new question or result has its own heading. Focusing it never activates an answer.
 function Heading({
@@ -75,6 +79,7 @@ export function Round({
   scrollTo: (y: number) => void;
   disabled: boolean;
 }) {
+  const { width, fontScale } = useWindowDimensions();
   const g = state.game!;
   const q = current(state);
   const teaching = strategy(q);
@@ -120,8 +125,15 @@ export function Round({
         </View>
         {!g.won && (
           <View style={s.card}>
-            <Line title>{q.prompt}</Line>
+            <Line
+              title
+              spoken={[q.prompt, q.format?.alt].filter(Boolean).join(" ")}
+            >
+              {q.prompt}
+            </Line>
+            <Presentation q={q} />
             <Figure q={q} />
+            {q.diagram && <Diagram q={q} />}
             <Illustration q={q} />
             <Line color={c.wrong} bold>
               {selected}
@@ -167,12 +179,23 @@ export function Round({
       ) : (
         <Ladder state={state} />
       )}
-      <Heading focus={!help && !success} text={q.prompt} label={q.prompt} />
+      <Heading
+        focus={!help && !success}
+        text={q.prompt}
+        label={[q.prompt, q.format?.alt].filter(Boolean).join(" ")}
+      />
+      <Presentation q={q} />
       <Figure q={q} />
+      {q.diagram && <Diagram q={q} />}
       <Illustration q={q} />
       {q.choices.map((x, i) => (
         <Button
           key={q.id + i}
+          content={
+            q.format?.options && width / fontScale < 380
+              ? undefined
+              : OptionContent(q, i)
+          }
           tone={success && i === q.answer ? "yes" : undefined}
           disabled={disabled}
           label={letters[i] + "، " + x}

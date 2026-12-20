@@ -7,8 +7,8 @@ import reviewed from "./reviewed.json";
 import { station, target } from "./Ladder";
 
 const numbers = (s: string): string[] => s.match(/[٠-٩]+(?:٫[٠-٩]+)?/g) ?? [];
-test("ثلاثون شرحًا مستقلًا ومراجعة كاملة لبطاقات المعطيات", () => {
-  expect(new Set(bank.map((q) => strategy(q).hint)).size).toBe(30);
+test("شروح مستقلة ومراجعة كاملة لبطاقات المعطيات", () => {
+  expect(new Set(bank.map((q) => strategy(q).hint)).size).toBe(bank.length);
   expect(bank.filter((q) => illustrationText(q))).toHaveLength(13);
   expect(Object.keys(reviewed)).toEqual(bank.map((q) => q.id));
   expect(target(54)).toBe("اكسر رقمك ببلوغ ٦٠ نقطة");
@@ -24,14 +24,22 @@ test.each(bank)(
     expect(steps.length).toBeGreaterThanOrEqual(3);
     for (const step of steps) expect(step.trim().length).toBeGreaterThan(18);
     const givens = numbers(q.prompt + " " + alternative(q));
-    const answer = numbers(q.choices[q.answer])[0];
+    const correct = q.choices[q.answer];
+    const answer = numbers(correct)[0];
+    const numeric = !q.format || /^[٠-٩]+(?:٫[٠-٩]+)?٪?$/.test(correct);
     const shown = numbers(hint);
     expect(shown.some((x) => givens.includes(x))).toBe(true);
-    expect(shown).not.toContain(answer);
+    if (numeric) expect(shown).not.toContain(answer);
+    if (q.format) {
+      expect(hint).not.toContain(correct);
+      expect(hint).not.toMatch(
+        /الكمية (الأولى|الثانية) أكبر|الكميتان متساويتان|المعطيات غير كافية/,
+      );
+    }
     expect(hint).not.toMatch(
       /الخيار|البديل|الإجابة|الاختيار|الصواب|استبعد|الجواب|اختر|الحرف/,
     );
-    expect(numbers(worked)).toContain(answer);
+    if (numeric) expect(numbers(worked)).toContain(answer);
     expect(new Set(q.explanations).size).toBe(4);
     const cards = illustrationText(q);
     if (cards) {

@@ -84,6 +84,7 @@ export function Line({
   );
 }
 export function Button({
+  content,
   label,
   press,
   hero = false,
@@ -93,6 +94,7 @@ export function Button({
   disabled = false,
   hint,
 }: {
+  content?: React.ReactNode;
   label: string;
   press: () => void;
   hero?: boolean;
@@ -146,6 +148,14 @@ export function Button({
           <Line bold color="white">
             إجابة صحيحة!
           </Line>
+        </View>
+      ) : content ? (
+        <View
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+        >
+          {content}
         </View>
       ) : (
         <Line bold color={hero || bg === "white" ? colors.ink : "white"}>

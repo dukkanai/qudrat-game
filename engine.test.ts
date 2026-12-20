@@ -108,9 +108,9 @@ test("أخطائي مغلقة دون أخطاء وتبدأ بالخطأ ثم ا�
       (q) => q.lesson === question.lesson && q.level === tier,
     );
     const ids = game.game!.ids.slice((tier - 1) * 5, tier * 5);
-    expect(new Set(ids.slice(0, related.length))).toEqual(
-      new Set(related.map((q) => q.id)),
-    );
+    const focus = ids.slice(0, Math.min(5, related.length));
+    expect(new Set(focus).size).toBe(Math.min(5, related.length));
+    for (const id of focus) expect(related.map((q) => q.id)).toContain(id);
   }
   expect(play(game, true).history[question.id].firstSuccess).toBe(0);
 });

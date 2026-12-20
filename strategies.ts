@@ -1,9 +1,11 @@
+import coaching from "./coaching.json";
 import type { Question } from "./engine";
 
 type Strategy = { hint: string; worked: string };
 
 // Question IDs and saved answer indices stay stable across this change.
 const entries: Readonly<Record<string, Strategy>> = {
+  ...coaching,
   "18-01": {
     "hint": "المطلوب معرفة عدد القصص من كل ١٠٠ كتاب إذا بقيت نسبة القصص كما هي.\nفي الرسم ٢٠ قصة و٣٠ كتابًا علميًا. اجمعهما لأن الفئتين معًا تمثّلان كل الكتب المعارة، فيكون المجموع ٥٠ كتابًا.\nللوصول من ٥٠ إلى ١٠٠ نضاعف عدد الكتب. ضاعف عدد القصص أيضًا حتى تبقى حصّتها كما هي.",
     "worked": "نجمع ٢٠ قصة و٣٠ كتابًا علميًا فنحصل على ٥٠ كتابًا. نضاعف العددين معًا، فتصبح ٢٠ قصة من ٥٠ كتابًا مثل ٤٠ قصة من ١٠٠ كتاب. إذن نسبة القصص ٤٠٪."

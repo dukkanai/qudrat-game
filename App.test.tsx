@@ -16,7 +16,7 @@ jest.mock("./effects", () => ({
 }));
 const App = jest.mocked(registerRootComponent).mock
   .calls[0][0] as React.ComponentType;
-import { bank, current, initial, start } from "./engine";
+import { bank, current, initial, start, submit } from "./engine";
 import { read, write } from "./storage";
 import { alternative, speak } from "./reading";
 import { strategy } from "./strategies";
@@ -270,7 +270,7 @@ test.each(
   expect(screen.getByText(q.prompt)).toBeTruthy();
   if (q.visual) expect(screen.getByText(alternative(q))).toBeTruthy();
   expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toBe(
-    speak(q.prompt),
+    speak([q.prompt, q.format?.alt].filter(Boolean).join(" ")),
   );
   expect(screen.queryByText(strategy(q).worked)).toBeNull();
   const beforeHint = await read();
@@ -368,7 +368,7 @@ test("قارئ الشاشة يقرأ السؤال وحده وتعمل المؤث
   expect(focus).toHaveBeenCalledWith(expect.anything(), "focus");
   focus.mockClear();
   expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toBe(
-    speak(next.prompt),
+    speak([next.prompt, next.format?.alt].filter(Boolean).join(" ")),
   );
   expect(screen.getByText("لقد ربحت ٤ نقاط")).toBeTruthy();
   expect(screen.getByText(next.prompt)).toBeTruthy();
@@ -560,4 +560,107 @@ test("تزامن طلب الشرح والإجابة لا يكشف الخطوات
     firstSuccess: 0,
   });
   expect(saved.game!.score).toBe(4);
+});
+
+test("اختيار مهارة فرعية من الدرس الأول ثم مراجعة الخطأ في جولة المئة", async () => {
+  await renderAsync(<App />);
+  await tap("العب على مهارة");
+  await tap("اختر مهارة من الدرس ١");
+  await tap("القيمة المنزلية");
+  const s = await read();
+  expect(current(s).id).toBe("01-01");
+  expect(new Set(s.game!.ids).size).toBe(5);
+  const wrong = (current(s).answer + 1) % 4;
+  await pressOption(wrong);
+  await tick();
+  expect((await read()).errors).toEqual([{ id: "01-01", choice: wrong }]);
+  await tap("الرئيسية");
+  await tap("تحدّي أخطائي");
+  const review = await read();
+  expect(review.game!.ids).toContain("01-01");
+  expect(new Set(review.game!.ids).size).toBe(15);
+});
+
+test.each([30, 420, 600, 688])(
+  "استئناف حفظ %i ثم تدريب جديد وخطأ ومراجعة من الواجهة",
+  async (count) => {
+    const old = start(initial(), 18, "18-01");
+    old.game!.ids = bank.slice(0, 5).map((q) => q.id);
+    old.versions = JSON.stringify(
+      bank.slice(0, count).map((q) => [q.id, q.version]),
+    );
+    old.game!.assisted = true;
+    await write(old);
+    await renderAsync(<App />);
+    expect(AsyncStorage.setItem).toHaveBeenCalledTimes(1);
+    await tap("متابعة اللعب");
+    expect(screen.getByText(current(old).prompt)).toBeTruthy();
+    await pressOption(current(old).answer);
+    await tick();
+    const resumed = await read();
+    expect(resumed.history["18-01"]).toMatchObject({
+      attempts: 1,
+      correct: 1,
+      firstSuccess: 0,
+    });
+    expect(current(resumed).id).toBe("18-02");
+    await tap("الرئيسية");
+    await tap("العب على مهارة");
+    const focus =
+      count === 688 ? bank[688] : bank.find((q) => q.id === "03-16")!;
+    await tap("اختر مهارة من الدرس " + (count === 688 ? "٣٤" : "٣"));
+    await tap(focus.skill!);
+    await tap("إنهاء الحالي والبدء");
+    const fresh = current(await read());
+    expect(fresh.id).toBe(focus.id);
+    expect(screen.getByText(fresh.prompt)).toBeTruthy();
+    await pressOption((fresh.answer + 1) % 4);
+    await tick();
+    await tap("الرئيسية");
+    await tap("تحدّي أخطائي");
+    const review = await read();
+    expect(current(review).id).toBe(fresh.id);
+    expect(review.game!.ids).toHaveLength(15);
+    expect(review.history["18-01"]).toEqual(resumed.history["18-01"]);
+  },
+);
+
+test("تصل الجولة العادية إلى صيغة جديدة من نقطة دخول التطبيق", async () => {
+  await renderAsync(<App />);
+  let seed = 25;
+  jest
+    .spyOn(Math, "random")
+    .mockImplementation(
+      () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32,
+    );
+  await tap("ابدأ جولة المئة");
+  let s = await read();
+  const index = s.game!.ids.findIndex((id) =>
+    bank.slice(600).some((q) => q.id === id),
+  );
+  expect(index).toBeGreaterThanOrEqual(0);
+  for (let i = 0; i < index; i++) {
+    await pressOption(current(s).answer);
+    await tick();
+    s = await read();
+  }
+  expect(current(s).format).toBeDefined();
+  expect(screen.getByText(current(s).prompt)).toBeTruthy();
+});
+
+test("بعد مشاهدة البنك السابق تظهر الإضافات في كل مستوى من الجولة العادية", async () => {
+  let seen = initial();
+  for (const q of bank.slice(0, 688)) {
+    const active = start(seen, q.lesson, q.id);
+    seen = submit(active, (q.answer + 1) % 4, q.id);
+  }
+  await write(seen);
+  await renderAsync(<App />);
+  await tap("ابدأ جولة المئة");
+  const s = await read();
+  const extra = new Map(bank.slice(688).map((q) => [q.id, q.level]));
+  expect(s.game!.ids.map((id) => extra.get(id))).toEqual([
+    1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3,
+  ]);
+  expect(screen.getByText(current(s).prompt)).toBeTruthy();
 });

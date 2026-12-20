@@ -1,3 +1,4 @@
+import type { Expr } from "./Formula";
 import data from "./bank.json";
 
 export type Question = {
@@ -9,10 +10,21 @@ export type Question = {
   choices: string[];
   answer: number;
   explanations: string[];
+  skill?: string;
+  diagram?: [string, ...number[]];
+  calculation?: Expr;
+  format?: {
+    code: string;
+    base: string;
+    alt: string;
+    terms?: (Expr | string)[];
+    options?: Expr[];
+    panel?: import("./Formats").Panel;
+  };
   visual?: { kind: string; headers: string[]; rows: (string | number)[][] };
 };
 
-export const bank = data as Question[];
+export const bank = data as unknown as Question[];
 const questions = new Map(bank.map((q) => [q.id, q]));
 const weights = [4, 6, 10];
 export const block = 5;
@@ -26,6 +38,33 @@ export const stops: readonly number[] = Object.freeze(
     [0],
   ),
 );
+// Exact Build 4 manifest, in the order written to solo-v1. No arbitrary subsets.
+const previousIds = [18, 19, 20].flatMap((n) =>
+  Array.from(
+    { length: 10 },
+    (_, i) => n + "-" + String(i + 1).padStart(2, "0"),
+  ),
+);
+const previousManifest = JSON.stringify(previousIds.map((id) => [id, 1]));
+// Complete historical manifests in save order. The first 688 records are pinned at export.
+const curriculumIds = [
+  ...previousIds,
+  ...Array.from({ length: 35 }, (_, i) => i + 1).flatMap((n) =>
+    Array.from({ length: 12 }, (_, i) => i + 1)
+      .filter((j) => n < 18 || n > 20 || j > 10)
+      .map(
+        (j) => String(n).padStart(2, "0") + "-" + String(j).padStart(2, "0"),
+      ),
+  ),
+];
+const patternIds = bank.slice(0, 600).map((q) => q.id);
+const formatIds = bank.slice(0, 688).map((q) => q.id);
+const historical = new Map([
+  [JSON.stringify(formatIds.map((id) => [id, 1])), new Set(formatIds)],
+  [JSON.stringify(patternIds.map((id) => [id, 1])), new Set(patternIds)],
+  [previousManifest, new Set(previousIds)],
+  [JSON.stringify(curriculumIds.map((id) => [id, 1])), new Set(curriculumIds)],
+]);
 const versions = JSON.stringify(bank.map((q) => [q.id, q.version]));
 
 type RecordEntry = {
@@ -135,9 +174,16 @@ function ladder(s: State, review: boolean) {
           : related.has(q.lesson)
             ? 2
             : 3;
-    // Keep randomized least-seen ordering within each priority band.
+    // A transfer exercise only breaks ties among related fillers, never actual errors.
+    const transfer = (q: Question) =>
+      Number(
+        q.id === "18-19" &&
+          missed.has("18-05") &&
+          !s.history[q.id] &&
+          !missed.has(q.id),
+      );
     return pick(s, pool, pool.length)
-      .sort((a, b) => priority(a) - priority(b))
+      .sort((a, b) => priority(a) - priority(b) || transfer(b) - transfer(a))
       .slice(0, block);
   });
 }
@@ -182,9 +228,24 @@ export function startMistakes(s: State): State {
   return s.errors.length ? begin(s, ladder(s, true), "mistakes", null) : s;
 }
 
-export function start(s: State, lesson?: number): State {
+export function start(s: State, lesson?: number, focusId?: string): State {
   if (lesson === undefined) return begin(s, ladder(s, false), "main", null);
   const pool = bank.filter((q) => q.lesson === lesson);
+  if (focusId) {
+    const focus = question(focusId);
+    check(focus.lesson === lesson);
+    const rest = pick(
+      s,
+      pool.filter((q) => q.id !== focusId),
+      block - 1,
+    );
+    return begin(
+      s,
+      [focus, ...rest.sort((a, b) => a.level - b.level)],
+      "skill",
+      lesson,
+    );
+  }
   const selected = pick(s, pool, block);
   selected.sort((a, b) => a.level - b.level);
   if (!stats(s, lesson).attempts && selected[0].level !== 1) {
@@ -307,6 +368,13 @@ export function restore(json: string): State {
               },
       }
     : raw;
+  const previousSet = historical.get(s.versions);
+  if (previousSet) {
+    check([...previousSet].every((id) => questions.get(id)?.version === 1));
+    check(Object.keys(s.history).every((id) => previousSet.has(id)));
+    if (s.game) check(s.game.ids.every((id) => previousSet.has(id)));
+    s.versions = versions;
+  }
   check(s.versions === versions && natural(s.session));
   for (const n of [s.best, s.mistakesBest, s.previousBest])
     check(natural(n) && n <= 100 && n % 2 === 0);

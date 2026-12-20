@@ -2,9 +2,15 @@ import type { Question } from "./engine";
 export const letters = ["أ", "ب", "ج", "د"];
 const names = ["ألف", "باء", "جيم", "دال"];
 export const digits = (n: number) =>
-  String(n).replace(/[0-9]/g, (x) => "٠١٢٣٤٥٦٧٨٩"[Number(x)]);
+  String(n)
+    .replace(".", "٫")
+    .replace(/[0-9]/g, (x) => "٠١٢٣٤٥٦٧٨٩"[Number(x)]);
 export const speak = (text: string) =>
   text
+    .replace(
+      /(^|\s)(سم|كجم)(?=[ .،؟]|$)/g,
+      (_, space, unit) => space + (unit === "سم" ? "سنتيمتر" : "كيلوجرام"),
+    )
     .replace(/٪/g, " في المئة")
     .replace(/٫/g, " فاصلة ")
     .replace(
@@ -13,7 +19,8 @@ export const speak = (text: string) =>
     )
     .replace(/و(?=[٠-٩])/g, "و ");
 
-export function alternative({ visual: v }: Question) {
+export function alternative({ visual: v, format }: Question) {
+  if (format) return format.alt;
   if (!v) return "";
   return v.rows
     .map(

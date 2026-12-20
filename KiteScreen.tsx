@@ -1,0 +1,328 @@
+import React, { useContext, useEffect, useRef, useState } from "react";
+import { ScrollView, View, useWindowDimensions } from "react-native";
+import { State } from "./engine";
+import { KiteScene } from "./KiteScene";
+import { KiteCard } from "./KiteCard";
+import { readKite, writeKite } from "./kiteStorage";
+import {
+  boosted,
+  canPeek,
+  Kite,
+  KiteAction,
+  kiteQuestion,
+  kiteStep,
+  remaining,
+  Wind,
+} from "./kiteEngine";
+import { Button, colors as c, Line, ReducedMotion, styles as s } from "./ui";
+import { digits as d } from "./reading";
+
+const direction = (w: Wind) => (w === "up" ? "صاعدة" : "هابطة");
+const record = (n: number | null) =>
+  n === null ? "لم تفز بعد" : d(n) + " هبّات";
+
+function outcome(k: Kite) {
+  if (!k.last) return "أوصل الطائرة راية ١٤ مترًا في خمس هبّات.";
+  const i = k.moves.length - 1;
+  const delta = k.height - k.last.from;
+  const change =
+    delta === 0
+      ? "بقيت عند الصفر"
+      : (delta > 0 ? "ارتفعت " : "هبطت ") + d(Math.abs(delta)) + " م";
+  const cause = k.last.protected
+    ? "صدّ الواقي جزءًا من الهبوط"
+    : k.moves[i] === "release"
+      ? "أرخيت الخيط"
+      : k.winds[i] === "down"
+        ? "شددت الخيط فاستعادت الطائرة زاويتها"
+        : "شددت الخيط";
+  return direction(k.winds[i]) + " · " + cause + "، " + change + ".";
+}
+
+type Controls = { k: Kite; send: (a: KiteAction) => void; disabled: boolean };
+function Decisions({ k, send, disabled }: Controls) {
+  const { width, fontScale } = useWindowDimensions();
+  const armed = k.shield === "armed";
+  return (
+    <>
+      {k.preview === "ready" && canPeek(k) && (
+        <Button
+          label="عاين الهبّة المقبلة"
+          disabled={disabled}
+          press={() => send("peek")}
+        />
+      )}
+      {k.preview === "shown" && (
+        <Line title color={c.sea}>
+          {"الهَبّة المقبلة " + direction(k.winds[k.moves.length])}
+        </Line>
+      )}
+      {(armed || k.shield === "ready") && (
+        <>
+          <Button
+            label={armed ? "الواقي مسلّح · ألغِ التسليح" : "سلّح الواقي"}
+            disabled={disabled}
+            press={() => send("toggle")}
+          />
+          <Line size={16}>
+            {armed
+              ? "يعمل مرة عند الإرخاء مع الهابطة فقط. يبقى مسلّحًا مع الشدّ أو الصعود."
+              : "سلّحه قبل الإرخاء لتقليل الهبوط من ٤ م إلى ٢ م مرة واحدة."}
+          </Line>
+        </>
+      )}
+      <View
+        style={{
+          flexDirection: width / fontScale < 315 ? "column" : "row",
+          gap: 10,
+        }}
+      >
+        <View
+          style={{
+            flexGrow: 1,
+            flexBasis: width / fontScale < 315 ? "auto" : 0,
+            minHeight: 56,
+          }}
+        >
+          <Button
+            primary
+            label="أرخِ الخيط"
+            disabled={disabled}
+            press={() => send("release")}
+          />
+        </View>
+        <View
+          style={{
+            flexGrow: 1,
+            flexBasis: width / fontScale < 315 ? "auto" : 0,
+            minHeight: 56,
+          }}
+        >
+          <Button
+            primary
+            label="شُدّ الخيط"
+            disabled={disabled}
+            press={() => send("tighten")}
+          />
+        </View>
+      </View>
+      <View style={s.card}>
+        <Line bold>
+          {"الإرخاء · صعود ٥ م مع الصاعدة، وهبوط " +
+            (armed ? "٢ م بالواقي" : "٤ م") +
+            " مع الهابطة."}
+        </Line>
+        <Line bold>الشدّ · صعود متر مع الصاعدة، و٣ م مع الهابطة.</Line>
+        <Line size={16} color={c.muted}>
+          عند الهبوط، يغيّر الشدّ زاوية الطائرة لتستفيد من الريح الأفقية. لا تنزل
+          تحت الصفر.
+        </Line>
+      </View>
+    </>
+  );
+}
+function Result({ k, send, disabled }: Controls) {
+  return (
+    <>
+      <Line title color={k.phase === "won" ? c.sea : c.wrong} size={24}>
+        {k.phase === "won" ? "بلغت الراية!" : "انتهت الهبّات قبل الراية"}
+      </Line>
+      <Line>
+        {k.practice
+          ? "تدريب بلا تسجيل"
+          : boosted(k)
+            ? "رحلة معزّزة"
+            : "رحلة عادية"}
+      </Line>
+      <View style={s.card}>
+        <Line bold>أقل عدد هبّات للفوز</Line>
+        <Line>{"عادي · " + record(k.best)}</Line>
+        <Line>{"معزّز · " + record(k.boostedBest)}</Line>
+        <Line size={16}>تُحسب الرحلة معزّزة عند كشف هبّة أو صدّ هبوط.</Line>
+      </View>
+      <Button
+        primary
+        label="رياح جديدة"
+        disabled={disabled}
+        press={() => send("new")}
+      />
+      <Button
+        label="نفس الرياح · تدريب بلا تسجيل"
+        disabled={disabled}
+        press={() => send("replay")}
+      />
+    </>
+  );
+}
+
+type Props = {
+  solo: State;
+  feedback: (hit: boolean, done: boolean) => void;
+  mute: React.ReactNode;
+  exit: () => void;
+};
+export function KiteScreen({ solo, feedback, mute, exit }: Props) {
+  const reduced = useContext(ReducedMotion);
+  const scroll = useRef<ScrollView>(null);
+  const [k, set] = useState<Kite>();
+  const latest = useRef<Kite | undefined>(undefined);
+  const locked = useRef(false);
+  const [busy, mark] = useState(false);
+  const [moving, animate] = useState(false);
+  const [error, fail] = useState("");
+  const pending = useRef<{ next: Kite; action: KiteAction } | undefined>(
+    undefined,
+  );
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    void save();
+    return () => {
+      alive.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+  function unlock() {
+    locked.current = false;
+    mark(false);
+  }
+  function landed() {
+    animate(false);
+    const phase = latest.current?.phase;
+    if (phase === "won" || phase === "lost") feedback(phase === "won", true);
+    if (reduced) timer.current = setTimeout(unlock, 400);
+    else unlock();
+  }
+  async function save(change?: { next: Kite; action: KiteAction }) {
+    if (locked.current) return;
+    locked.current = true;
+    pending.current = change;
+    mark(true);
+    fail("");
+    const wait = setTimeout(() => {
+      if (alive.current)
+        fail(
+          "طال انتظار التخزين المحلي. عند إغلاق التطبيق ستعود إلى آخر قرار محفوظ.",
+        );
+    }, 6000);
+    let saved: Kite;
+    try {
+      if (change) {
+        await writeKite(change.next);
+        saved = change.next;
+      } else saved = await readKite(solo);
+    } catch {
+      clearTimeout(wait);
+      if (alive.current) {
+        fail(
+          change
+            ? "تعذّر حفظ الحركة. أعد المحاولة لحفظ القرار نفسه."
+            : "تعذّرت قراءة رحلة الطائرة أو تجهيزها.",
+        );
+        unlock();
+      }
+      return;
+    }
+    clearTimeout(wait);
+    if (!alive.current) return;
+    fail("");
+    pending.current = undefined;
+    latest.current = saved;
+    set(saved);
+    const action = change?.action;
+    if (action !== "toggle" && action !== "peek")
+      scroll.current?.scrollTo({ y: 0, animated: false });
+    // Only animate committed moves. Cold starts always display the final position.
+    if (action === "release" || action === "tighten") {
+      animate(true);
+      return;
+    }
+    if (!change) {
+      unlock();
+      return;
+    }
+    timer.current = setTimeout(unlock, 350);
+    if (saved.phase === "feedback")
+      feedback(saved.choice === kiteQuestion(saved)?.answer, false);
+  }
+  function send(action: KiteAction) {
+    if (!k || k !== latest.current || locked.current || pending.current) return;
+    const next = kiteStep(k, action, solo);
+    if (next !== k) void save({ next, action });
+  }
+  const i = (k?.moves.length ?? 0) - 1;
+  const left = k && remaining(k);
+  return (
+    <ScrollView ref={scroll} contentContainerStyle={s.body}>
+      <View style={{ gap: 10 }}>
+        <Line title size={25}>
+          خيط الريح
+        </Line>
+        {error ? (
+          <>
+            <Line color={c.wrong}>{error}</Line>
+            <Button
+              label="إعادة المحاولة"
+              disabled={busy}
+              press={() => save(pending.current)}
+            />
+          </>
+        ) : !k || !left ? (
+          <Line>جارٍ تجهيز الطائرة</Line>
+        ) : (
+          <>
+            <View
+              style={{
+                backgroundColor: c.ink,
+                borderRadius: 16,
+                padding: 12,
+                gap: 4,
+              }}
+            >
+              <Line color={c.gold} bold size={21}>
+                {(k.practice ? "تدريب · " : "") +
+                  d(k.height) +
+                  " م  ·  الراية ١٤ م"}
+              </Line>
+              <Line color="white" size={16}>
+                {"المتبقّي · صاعدة " + d(left.up) + "   هابطة " + d(left.down)}
+              </Line>
+            </View>
+            {(moving || !["question", "feedback"].includes(k.phase)) && (
+              <>
+                <KiteScene
+                  from={k.last?.from ?? 0}
+                  height={k.height}
+                  action={k.moves[i] ?? "release"}
+                  wind={k.winds[i] ?? "up"}
+                  moving={moving}
+                  reduced={reduced}
+                  onDone={landed}
+                />
+                <Line bold>{outcome(k)}</Line>
+              </>
+            )}
+            {moving ? (
+              <Line>الطائرة في الحركة…</Line>
+            ) : k.phase === "play" ? (
+              <Decisions k={k} send={send} disabled={busy} />
+            ) : k.phase === "won" || k.phase === "lost" ? (
+              <Result k={k} send={send} disabled={busy} />
+            ) : (
+              <KiteCard solo={solo} k={k} send={send} disabled={busy} />
+            )}
+          </>
+        )}
+        <Button
+          label="الرئيسية"
+          disabled={busy}
+          press={() => {
+            if (!locked.current) exit();
+          }}
+        />
+        {mute}
+      </View>
+    </ScrollView>
+  );
+}
