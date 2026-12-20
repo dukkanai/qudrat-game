@@ -22,13 +22,15 @@ import { kiteKey } from "./kiteStorage";
 import { BottomTabs, Tab } from "./BottomTabs";
 import { SnakeScreen } from "./SnakeScreen";
 import { afterSnakeWrite, snakeKey } from "./snakeStorage";
+import { BoutiqueScreen } from "./boutique/BoutiqueScreen";
+import { afterBoutiqueWrite, boutiqueKey } from "./boutique/storage";
 import { KiteScreen } from "./KiteScreen";
 import { useMotion } from "./useMotion";
 import { useSound } from "./useSound";
 
 import existing from "./legacySkills.json";
 const legacy: Record<string, string> = existing;
-type Page = Tab | "kite" | "snake" | "play" | "replace" | "clear";
+type Page = Tab | "boutique" | "kite" | "snake" | "play" | "replace" | "clear";
 type Action = "reset" | "save" | "answer" | "hint";
 type Pending = { value: State; action: Action };
 const transitionMs = 600;
@@ -71,7 +73,8 @@ function Solo() {
     go("home");
   }
   useEffect(() => {
-    if (page === "snake" || page === "kite" || error) return;
+    if (page === "boutique" || page === "snake" || page === "kite" || error)
+      return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       if (lock.current) return true;
       if (page === "home") return false;
@@ -101,8 +104,8 @@ function Solo() {
     try {
       if (value) {
         if (action === "reset") {
-          await afterSnakeWrite();
-          await AsyncStorage.multiRemove([kiteKey, snakeKey, key]);
+          await Promise.all([afterSnakeWrite(), afterBoutiqueWrite()]);
+          await AsyncStorage.multiRemove([kiteKey, snakeKey, boutiqueKey, key]);
         } else await write(value);
         saved = value;
       } else saved = await read();
@@ -181,8 +184,13 @@ function Solo() {
       {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
     </>
   );
-  if (state && (page === "kite" || page === "snake")) {
-    const Game = page === "kite" ? KiteScreen : SnakeScreen;
+  if (state && (page === "kite" || page === "snake" || page === "boutique")) {
+    const Game =
+      page === "boutique"
+        ? BoutiqueScreen
+        : page === "kite"
+          ? KiteScreen
+          : SnakeScreen;
     return (
       <ReducedMotion.Provider value={motion.reduced}>
         <Game solo={state} feedback={sound.feedback} mute={mute} exit={home} />
@@ -300,6 +308,11 @@ function Solo() {
                   primary
                   label="السلم والثعبان"
                   press={() => go("snake")}
+                />
+                <Button
+                  primary
+                  label="بوتيك اللمسة"
+                  press={() => go("boutique")}
                 />
               </>
             )}
