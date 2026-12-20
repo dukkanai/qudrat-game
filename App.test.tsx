@@ -295,6 +295,7 @@ test.each(
 test("يتطلب المسح تأكيدًا ويستمر بعد إعادة الفتح", async () => {
   await write(start(initial()));
   await renderAsync(<App />);
+  await tap("إعدادات");
   await tap("مسح تقدّمي");
   expect((await read()).session).toBe(1);
   await tap("تأكيد حذف التقدّم");
@@ -334,10 +335,13 @@ test("جولة كاملة عبر الواجهة وحفظ النتيجة", async 
 });
 test("كتم المؤثرات محفوظ ولا يمنع الفوز في خمسة أسئلة", async () => {
   await renderAsync(<App />);
+  await tap("إعدادات");
   await tap("كتم المؤثرات");
   await screen.unmountAsync();
   await renderAsync(<App />);
+  await tap("إعدادات");
   expect(screen.getByText("تشغيل المؤثرات")).toBeTruthy();
+  await tap("ألعاب");
   await tap("العب على مهارة");
   await tap("النسبة المئوية");
   for (let i = 0; i < 5; i++) {
@@ -425,14 +429,17 @@ test("تبدّل المشهد وإخفاء الخطوات وكسر الرقم ع
 });
 test("تفضيل تقليل الحركة محفوظ ويعلو عليه إعداد الجهاز", async () => {
   await renderAsync(<App />);
+  await tap("إعدادات");
   await tap("تقليل الحركة");
   await screen.unmountAsync();
   await renderAsync(<App />);
+  await tap("إعدادات");
   expect(screen.getByText("استعادة حركة الأزرار")).toBeTruthy();
   await tap("استعادة حركة الأزرار");
   await screen.unmountAsync();
   jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
   await renderAsync(<App />);
+  await tap("إعدادات");
   expect(
     screen.getByRole("button", { name: "تقليل الحركة مفعّل من الجهاز" }),
   ).toBeDisabled();

@@ -196,6 +196,7 @@ test("خطأ البطاقة محفوظ مع التفسير بلا تكلفة ث�
   });
   expect(await AsyncStorage.getItem(key)).toBe(before);
   await tap("الرئيسية");
+  await tap("إعدادات");
   await tap("مسح تقدّمي");
   expect(await saved()).toBeTruthy();
   await tap("تأكيد حذف التقدّم");

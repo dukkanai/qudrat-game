@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ScrollView, StatusBar, View } from "react-native";
+import { BackHandler, ScrollView, StatusBar, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   bank,
@@ -12,20 +12,23 @@ import {
   submit,
 } from "./engine";
 import { digits as d } from "./reading";
-import { read, write } from "./storage";
+import { key, read, write } from "./storage";
 import { Button, colors as c, Line, ReducedMotion, styles as s } from "./ui";
 import { Round, skills } from "./Round";
 import { ThemeBackdrop } from "./Scenery";
 import { Ladder } from "./Ladder";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { kiteKey } from "./kiteStorage";
+import { BottomTabs, Tab } from "./BottomTabs";
+import { SnakeScreen } from "./SnakeScreen";
+import { afterSnakeWrite, snakeKey } from "./snakeStorage";
 import { KiteScreen } from "./KiteScreen";
 import { useMotion } from "./useMotion";
 import { useSound } from "./useSound";
 
 import existing from "./legacySkills.json";
 const legacy: Record<string, string> = existing;
-type Page = "kite" | "home" | "skills" | "play" | "replace" | "clear";
+type Page = Tab | "kite" | "snake" | "play" | "replace" | "clear";
 type Action = "reset" | "save" | "answer" | "hint";
 type Pending = { value: State; action: Action };
 const transitionMs = 600;
@@ -34,6 +37,10 @@ function Solo() {
   const [state, set] = useState<State>();
   const [expanded, expand] = useState<number>();
   const [page, go] = useState<Page>("home");
+  const tab =
+    page === "home" || page === "skills" || page === "settings"
+      ? page
+      : undefined;
   const [error, fail] = useState("");
   const [help, showHelp] = useState(false);
   const [busy, mark] = useState(false);
@@ -57,6 +64,25 @@ function Solo() {
     void persist();
     return () => clearTimeout(timer.current);
   }, []);
+  function home() {
+    if (lock.current) return;
+    showHelp(false);
+    sound.stop();
+    go("home");
+  }
+  useEffect(() => {
+    if (page === "snake" || page === "kite" || error) return;
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (lock.current) return true;
+      if (page === "home") return false;
+      if (page === "clear") go("settings");
+      else if (page === "play" && help) showHelp(false);
+      else if (page === "replace") go("play");
+      else home();
+      return true;
+    });
+    return () => back.remove();
+  }, [page, help, error]);
   async function persist(value?: State, action: Action = "save") {
     const answer = action === "answer";
     if (lock.current) return;
@@ -74,8 +100,10 @@ function Solo() {
     let saved: State;
     try {
       if (value) {
-        if (action === "reset") await AsyncStorage.removeItem(kiteKey);
-        await write(value);
+        if (action === "reset") {
+          await afterSnakeWrite();
+          await AsyncStorage.multiRemove([kiteKey, snakeKey, key]);
+        } else await write(value);
         saved = value;
       } else saved = await read();
     } catch {
@@ -153,24 +181,33 @@ function Solo() {
       {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
     </>
   );
-  if (state && page === "kite") {
+  if (state && (page === "kite" || page === "snake")) {
+    const Game = page === "kite" ? KiteScreen : SnakeScreen;
     return (
       <ReducedMotion.Provider value={motion.reduced}>
-        <KiteScreen
-          solo={state}
-          feedback={sound.feedback}
-          mute={mute}
-          exit={() => {
-            sound.stop();
-            go("home");
-          }}
-        />
+        <Game solo={state} feedback={sound.feedback} mute={mute} exit={home} />
       </ReducedMotion.Provider>
     );
   }
+  const navigation =
+    state && !error && tab ? (
+      <BottomTabs
+        current={tab}
+        disabled={disabled}
+        select={(next) => {
+          if (lock.current) return;
+          if (next === tab) scroll.current?.scrollTo({ y: 0, animated: false });
+          else go(next);
+        }}
+      />
+    ) : null;
   return (
     <ReducedMotion.Provider value={motion.reduced}>
-      <ScrollView ref={scroll} contentContainerStyle={s.body}>
+      <ScrollView
+        style={{ flex: 1 }}
+        ref={scroll}
+        contentContainerStyle={s.body}
+      >
         <ThemeBackdrop session={state?.session ?? 0} />
         {error ? (
           <>
@@ -259,6 +296,18 @@ function Solo() {
                     : "مغلق حتى تخطئ أول مرة. بعدها يمكنك لعب جولة من ١٥ سؤالًا."}
                 </Line>
                 <Button primary label="خيط الريح" press={() => go("kite")} />
+                <Button
+                  primary
+                  label="السلم والثعبان"
+                  press={() => go("snake")}
+                />
+              </>
+            )}
+            {page === "settings" && (
+              <>
+                <Line title size={26}>
+                  الصوت والحركة
+                </Line>
                 {mute}
                 <Button
                   label={
@@ -272,14 +321,21 @@ function Solo() {
                   press={motion.toggle}
                 />
                 {motion.warning && <Line>تعذّر حفظ إعداد الحركة.</Line>}
-                <Button label="مسح تقدّمي" press={() => go("clear")} />
+                <View style={s.card}>
+                  <Line title>الحفظ على الجهاز</Line>
+                  <Line>
+                    يُحفظ تقدّمك تلقائيًا على هذا الجهاز. عند مسحه تبقى إعدادات
+                    الصوت والحركة.
+                  </Line>
+                  <Button label="مسح تقدّمي" press={() => go("clear")} />
+                </View>
               </>
             )}
             {page === "clear" && (
               <>
                 <Line title>
-                  هل تريد حذف جميع النقاط والأخطاء والتدريبات من هذا الجهاز؟ لا
-                  يمكن التراجع.
+                  هل تريد مسح تقدّم جميع الألعاب والنقاط والأخطاء والتدريبات من
+                  هذا الجهاز؟ لا يمكن التراجع.
                 </Line>
                 <Button
                   label="تأكيد حذف التقدّم"
@@ -384,24 +440,27 @@ function Solo() {
                   })}
               </>
             )}
-            {page !== "home" && (
+            {page === "clear" && (
               <Button
+                label="إلغاء"
+                press={() => go("settings")}
                 disabled={disabled}
-                label="الرئيسية"
-                press={() => {
-                  if (!lock.current) {
-                    showHelp(false);
-                    sound.stop();
-                    go("home");
-                  }
-                }}
               />
+            )}
+            {(page === "play" || page === "replace") && (
+              <Button disabled={disabled} label="الرئيسية" press={home} />
             )}
             {page === "play" && mute}
             {busy && <Line>جارٍ الحفظ</Line>}
           </View>
         )}
       </ScrollView>
+      {navigation && (
+        // At extreme font sizes the bar scrolls independently of the lesson list.
+        <ScrollView style={{ flexGrow: 0, maxHeight: "40%" }} bounces={false}>
+          {navigation}
+        </ScrollView>
+      )}
     </ReducedMotion.Provider>
   );
 }

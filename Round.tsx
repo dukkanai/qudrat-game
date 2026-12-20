@@ -10,6 +10,7 @@ import { digits as d, letters, speak } from "./reading";
 import { Button, colors as c, Figure, Line, Meter, styles as s } from "./ui";
 import { Formula, solution } from "./Formula";
 import { strategy } from "./strategies";
+import { Route } from "./Route";
 import { Ladder, station } from "./Ladder";
 import { Illustration } from "./Scenery";
 
@@ -19,7 +20,7 @@ import { Diagram } from "./Diagram";
 export const skills: Record<number, string> = lessonNames;
 
 // Each new question or result has its own heading. Focusing it never activates an answer.
-function Heading({
+export function Heading({
   text,
   label,
   color = c.ink,
@@ -179,6 +180,7 @@ export function Round({
       ) : (
         <Ladder state={state} />
       )}
+      <Route mode={g.lesson ? "skill" : g.mode} index={g.index} />
       <Heading
         focus={!help && !success}
         text={q.prompt}

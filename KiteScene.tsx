@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from "react";
-import { Text, View, type ViewStyle } from "react-native";
+import { Image, Text, View, type ViewStyle } from "react-native";
 import { kiteFrame, kiteY } from "./kitePhysics";
 import { target } from "./kiteEngine";
 import { digits } from "./reading";
@@ -61,44 +61,14 @@ function stroke(
   };
 }
 
-function Cloud({ x, y, scale }: { x: number; y: number; scale: number }) {
-  return (
-    <View style={[box(x, y, 64, 28), { transform: [{ scale }] }]}>
-      <View style={box(9, 7, 23, 21, "white", 12)} />
-      <View style={box(24, 0, 29, 28, "white", 15)} />
-      <View style={box(0, 15, 64, 13, "white", 7)} />
-    </View>
-  );
-}
-
 const Landscape = memo(function Landscape() {
   const y = kiteY(target);
   return (
     <>
-      <View style={box(26, 12, 52, 52, "#FFF9D1", 26)} />
-      <View style={box(32, 18, 40, 40, "#FFCF62", 20)} />
-      <Cloud x={2} y={38} scale={0.84} />
-      <Cloud x={193} y={8} scale={0.64} />
-      <Cloud x={227} y={98} scale={1.2} />
-      <View style={box(-500, 177, 1320, 100, "#A6D8BA")} />
-      <View
-        style={[
-          box(-88, 149, 260, 150, "#A6D8BA", 76),
-          { transform: [{ rotate: "12deg" }] },
-        ]}
-      />
-      <View
-        style={[
-          box(184, 145, 250, 156, "#79C4A5", 80),
-          { transform: [{ rotate: "-13deg" }] },
-        ]}
-      />
-      <View style={box(-500, 197, 1320, 90, "#348673")} />
-      <View
-        style={[
-          box(-104, 185, 334, 128, "#348673", 64),
-          { transform: [{ rotate: "5deg" }] },
-        ]}
+      <Image
+        source={require("./art/kiteLandscape.png")}
+        fadeDuration={0}
+        style={{ width: 320, height: 220 }}
       />
       <View style={box(263, y - 17, 3, 179 - y + 17, ink, 2)} />
       <View style={box(261, y - 20, 7, 7, gold, 4)} />
@@ -120,27 +90,17 @@ const Landscape = memo(function Landscape() {
       {Array.from({ length: 15 }, (_, i) => (
         <View key={i} style={box(86 + i * 12, y - 1, 6, 2, "#5491AA", 1)} />
       ))}
-      <View style={box(35, 178, 6, 18, ink, 3)} />
-      <View style={box(28, 168, 20, 20, ink, 10)} />
-      <View style={box(31, 171, 14, 14, gold, 7)} />
-      <View style={box(35, 175, 6, 6, ink, 3)} />
     </>
   );
 });
 
 const Sail = memo(function Sail() {
   return (
-    <View
-      style={[box(6, 6, 30, 30, ink, 2), { transform: [{ rotate: "45deg" }] }]}
-    >
-      <View style={box(1, 1, 14, 14, coral)} />
-      <View style={box(15, 1, 14, 14, gold)} />
-      <View style={box(1, 15, 14, 14, "#FFDE79")} />
-      <View style={box(15, 15, 14, 14, "#B52347")} />
-      <View style={stroke({ x: 1, y: 1 }, { x: 29, y: 29 }, ink, 1)} />
-      <View style={stroke({ x: 1, y: 29 }, { x: 29, y: 1 }, ink, 1)} />
-      <View style={box(12, 12, 6, 6, "white", 3)} />
-    </View>
+    <Image
+      source={require("./art/kiteSail.png")}
+      fadeDuration={0}
+      style={{ position: "absolute", start: -5, top: 0, width: 52, height: 42 }}
+    />
   );
 });
 
@@ -196,7 +156,7 @@ function Flight({
     action === "tighten" ? Math.min(1, Math.max(0, (t - 0.12) / 0.28)) : 0;
   const heading = wind === "up" ? -38 : 38 * (1 - recovery);
   const altitude = (kiteY(0) - kite.y) / 135;
-  const breeze = "#19708A";
+  const breeze = "#103553";
   return (
     <>
       <View

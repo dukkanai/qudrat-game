@@ -8,6 +8,13 @@ from check_package import EFFECTS, local_file, require
 
 watched = {'glob', 'minimatch', 'postcss', 'tar', 'image-size', 'zod',
            'multitars', 'test-exclude', 'chromium-edge-launcher'}
+# Only the five checked-in original scenes, byte-for-byte, can enter Metro.
+art = Path(__file__).resolve().parents[1] / "art"
+scenes = [art / (name + ".png") for name in
+          ("main", "mistakes", "skill", "kiteLandscape", "kiteSail")]
+for scene in scenes:
+    local_file(scene)
+images = sorted(hashlib.sha256(scene.read_bytes()).hexdigest() for scene in scenes)
 root = Path(sys.argv[1]).resolve()
 metadata = json.loads((root / 'metadata.json').read_text())['fileMetadata']
 for platform in ('android', 'ios'):
@@ -15,12 +22,19 @@ for platform in ('android', 'ios'):
     require(bundle.is_relative_to(root) and bundle.suffix == '.hbc', 'Missing Hermes bundle')
     local_file(bundle)
     assets = metadata[platform]["assets"]
-    digests = []
+    digests, pictures = [], []
     for entry in assets:
         path = (root / entry["path"]).resolve()
-        require(path.is_relative_to(root) and entry["ext"] == "wav"
+        require(path.is_relative_to(root), "Unexpected asset path")
+        if entry["ext"] == "png":
+            require(path.stat().st_size <= 200000, "Oversized scene")
+            pictures.append(hashlib.sha256(path.read_bytes()).hexdigest())
+            continue
+        require(entry["ext"] == "wav"
                 and path.stat().st_size <= 24000, "Unexpected mobile asset")
         digests.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    require(sorted(pictures) == images, "Missing or unexpected scene")
+    print(platform, "verified original scenes", len(pictures))
     require(sorted(digests) == sorted(EFFECTS.values()), "Missing or unexpected effects")
     print(platform, "verified local effects", len(digests))
     mapping = bundle.with_suffix('.hbc.map')
