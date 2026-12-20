@@ -1,5 +1,11 @@
-import React, { createContext, useContext, useId, useRef } from "react";
-import { Pressable } from "react-native";
+import React, {
+  createContext,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { Platform, Pressable } from "react-native";
 
 type Tap = { x: number; y: number; until: number; target: string };
 const LastTap = createContext<React.RefObject<Tap | null> | null>(null);
@@ -15,15 +21,45 @@ const doubleTapMs = 400;
 // Revealing or dismissing a hint also scrolls the card underneath the finger.
 const hintScrollMs = 650;
 const radius = 24;
+type PressProps = React.ComponentProps<typeof Pressable>;
+
+// RN Web refreshes PressResponder in a passive effect. A tap immediately
+// after a saved move can otherwise reach the previous, disabled handler.
+// Keep focus through these short locks and bind the displayed move at layout.
+function WebMoveButton({ disabled, onPress, ...props }: PressProps) {
+  const active = useRef<PressProps["onPress"]>(undefined);
+  useLayoutEffect(() => {
+    active.current = disabled ? undefined : onPress;
+    return () => {
+      active.current = undefined;
+    };
+  }, [disabled, onPress]);
+  return (
+    <Pressable
+      {...props}
+      ref={(node) => {
+        (node as unknown as HTMLElement | null)?.setAttribute?.(
+          "aria-disabled",
+          String(!!disabled),
+        );
+      }}
+      onPress={(event) => active.current?.(event)}
+    />
+  );
+}
+
 export function GamePressable({
   onPress,
   scrollsToHint = false,
+  moveControl = false,
   ...props
-}: React.ComponentProps<typeof Pressable> & { scrollsToHint?: boolean }) {
+}: PressProps & { scrollsToHint?: boolean; moveControl?: boolean }) {
   const last = useContext(LastTap);
   const id = useId();
+  const Control =
+    moveControl && Platform.OS === "web" ? WebMoveButton : Pressable;
   return (
-    <Pressable
+    <Control
       {...props}
       onPress={(event) => {
         const pointer = event?.nativeEvent;

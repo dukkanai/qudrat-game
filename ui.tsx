@@ -107,6 +107,8 @@ export function Button({
   tone,
   disabled = false,
   hint,
+  describedBy,
+  moveControl,
   scrollsToHint,
 }: {
   content?: React.ReactNode;
@@ -118,25 +120,32 @@ export function Button({
   tone?: "yes" | "no";
   disabled?: boolean;
   hint?: string;
+  describedBy?: string;
+  moveControl?: boolean;
   scrollsToHint?: boolean;
 }) {
   const reduced = React.useContext(ReducedMotion);
   const [focused, focus] = useState(false);
-  const bg = hero
-    ? colors.mint
-    : tone === "no"
-      ? colors.wrong
-      : tone === "yes" || primary
-        ? colors.sea
-        : "white";
+  const bg =
+    moveControl && disabled
+      ? "#516078"
+      : hero
+        ? colors.mint
+        : tone === "no"
+          ? colors.wrong
+          : tone === "yes" || primary
+            ? colors.sea
+            : "white";
   return (
     <GamePressable
+      moveControl={moveControl}
       scrollsToHint={scrollsToHint}
       accessibilityLanguage="ar-SA"
       accessibilityRole="button"
       accessible
       accessibilityLabel={speak(label)}
       accessibilityHint={hint}
+      aria-describedby={describedBy}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       focusable={!disabled}

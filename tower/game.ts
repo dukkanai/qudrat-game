@@ -23,10 +23,10 @@ export type TowerAction =
   { choice: number } | { x: number } | "continue" | "place" | "replay";
 
 const byId = new Map(bank.map((q) => [q.id, q]));
-const level = (turn: number) => 1 + Math.floor(turn / perLevel);
+export const level = (turn: number) => 1 + Math.floor(turn / perLevel);
 const terminal = (t: Tower) =>
   t.phase === "collapsed" || t.phase === "complete";
-const top = (blocks: Block[]) => blocks.at(-1)?.x ?? 0;
+const top = (blocks: readonly Block[]) => blocks.at(-1)?.x ?? 0;
 
 export function height(t: Tower) {
   // Keep the entire failed placement for the collapse animation only.
@@ -36,6 +36,16 @@ export function height(t: Tower) {
 export function limits(t: Tower) {
   const center = top(t.blocks);
   return { min: center - REACH, max: center + REACH };
+}
+
+// A warning still permits a landing. Test every available position because
+// different contacts can constrain the new block from opposite sides.
+export function hasLanding(blocks: readonly Block[], mass: number) {
+  const center = top(blocks);
+  for (let x = center - REACH; x <= center + REACH; x += STEP) {
+    if (analyze([...blocks, { x, mass }]).status !== "falling") return true;
+  }
+  return false;
 }
 
 export function candidate(t: Tower): Block {

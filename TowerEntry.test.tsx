@@ -189,3 +189,25 @@ test("فشل الحفظ يتيح إعادة القرار مرة واحدة، و�
     screen.getByText(towerQuestion((await readTower())!)!.prompt),
   ).toBeTruthy();
 });
+
+test("التعارض يلغي القرار القديم وتفتح إعادة المحاولة أحدث موضع دون مؤثر", async () => {
+  await launch();
+  await answer(true);
+  const t = (await readTower())!;
+  const newer = { ...t, x: -10 };
+  await AsyncStorage.setItem(towerKey, JSON.stringify(newer));
+  jest.mocked(playEffect).mockClear();
+  await tap("ضع القطعة", true);
+  expect(screen.getByText(/تغيّر حفظ البرج/)).toBeTruthy();
+  expect(await readTower()).toEqual(newer);
+  await tap("إعادة المحاولة", true);
+  expect(screen.getByText(/الموضع نحو اليسار/)).toBeTruthy();
+  expect(playEffect).not.toHaveBeenCalled();
+  await tap("ضع القطعة", true);
+  await tick(700);
+  expect(await readTower()).toMatchObject({
+    best: 1,
+    turn: 1,
+    blocks: [{ x: -10, mass: 1 }],
+  });
+});

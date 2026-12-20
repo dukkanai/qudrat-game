@@ -17,7 +17,7 @@ export function Geometry({
   if (shape.startsWith("lv")) return <LevelGeometry shape={shape} />;
   const choice = shape === "triangles";
   const width = choice ? 126 : 220,
-    height = choice ? 104 : 152;
+    height = choice ? 132 : 152;
   const scale = Math.min(
     1,
     Math.max(0.55, (screen - (choice ? 180 : 100)) / width),
@@ -218,9 +218,10 @@ export function Geometry({
       line(23, 81, 103, 81);
       line(23, 81, x, y);
       line(103, 81, x, y);
-      label((23 + x) / 2 - 12, (81 + y) / 2, a);
-      label((103 + x) / 2 + 13, (81 + y) / 2, b);
-      label(63, 93, c);
+      // Allow extra clearance for enlarged text in web previews.
+      label((23 + x) / 2 - 26, (81 + y) / 2 - 14, a);
+      label((103 + x) / 2 + 26, (81 + y) / 2 - 14, b);
+      label(63, 99, c);
       break;
     }
     case "grids":

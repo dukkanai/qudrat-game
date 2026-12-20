@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { State } from "../engine";
 import { startTower, towerStep, type Tower, type TowerAction } from "./game";
-import { readTower, writeTower } from "./storage";
+import { readTower, TowerChanged, writeTower } from "./storage";
 
 type Change = { next: Tower; action: TowerAction };
 
@@ -43,11 +43,20 @@ export function useTower(
       // storage from a screen that is no longer responsible for this game.
       if (!mounted.current) return;
       saved = change?.next ?? previous ?? startTower(solo);
-      if (!previous) await writeTower(saved);
-    } catch {
+      if (!previous) await writeTower(saved, current.current ?? null);
+    } catch (reason) {
       if (mounted.current) {
         locked.current = false;
         mark(false);
+        if (reason instanceof TowerChanged) {
+          // A retry must load the current game, never reapply the stale move.
+          pending.current = current.current = undefined;
+          setGame(undefined);
+          fail(
+            "تغيّر حفظ البرج أو يجري تحديثه. أعد المحاولة لفتح البرج من جديد.",
+          );
+          return;
+        }
         fail(
           change
             ? "تعذّر حفظ قرارك. أعد المحاولة لحفظه مرة واحدة."

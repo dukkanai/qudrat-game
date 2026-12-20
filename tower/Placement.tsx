@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Platform,
@@ -14,20 +14,9 @@ import { Button, colors as c, Line } from "../ui";
 import { candidate, limits, STEP, type Tower, type TowerAction } from "./game";
 import type { Balance } from "./physics";
 import { weights } from "./Challenge";
+import { placementAdvice } from "./guidance";
 
 const side = (direction: number) => (direction > 0 ? "اليمين" : "اليسار");
-export function jointName(balance: Balance) {
-  return balance.joint === 0 ? "القاعدة" : "القطعة رقم " + d(balance.joint);
-}
-
-function advice(balance: Balance) {
-  const where = balance.direction > 0 ? "يمينًا" : "يسارًا";
-  if (balance.status === "falling")
-    return "ستسقط " + where + " من فوق " + jointName(balance);
-  if (balance.status === "warning")
-    return "انتبه للميل " + where + " عند " + jointName(balance);
-  return "موضع متّزن";
-}
 
 function Arrow({
   right,
@@ -39,20 +28,26 @@ function Arrow({
   press: () => void;
 }) {
   const label = right ? "يمين" : "يسار";
+  const [focused, focus] = useState(false);
   return (
     <GamePressable
       accessibilityRole="button"
       accessibilityLanguage="ar-SA"
       accessibilityLabel={label}
       accessibilityHint={"حرّك القطعة خطوة إلى " + side(right ? 1 : -1)}
+      moveControl
       disabled={disabled}
       accessibilityState={{ disabled }}
-      onPress={press}
+      onPress={disabled ? undefined : press}
+      onFocus={() => focus(true)}
+      onBlur={() => focus(false)}
       style={({ pressed }) => [
         s.arrow,
+        focused && s.focused,
         {
           flexDirection: right ? "row-reverse" : "row",
-          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+          backgroundColor: disabled ? "#516078" : c.ink,
+          opacity: pressed && !disabled ? 0.8 : 1,
         },
       ]}
     >
@@ -102,7 +97,30 @@ export function Placement({
   const mass = weights[candidate(game).mass];
   const title = "كسبت قطعة " + mass;
   const wide = width / fontScale >= 235;
-  const message = advice(balance);
+  const { message, tip } = placementAdvice(game, balance);
+  const keys =
+    Platform.OS === "web"
+      ? {
+          onKeyDown(event: React.KeyboardEvent) {
+            if (
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            )
+              return;
+            const step =
+              event.key === "ArrowRight"
+                ? STEP
+                : event.key === "ArrowLeft"
+                  ? -STEP
+                  : 0;
+            if (!step) return;
+            event.preventDefault();
+            if (!busy) send({ x: game.x + step });
+          },
+        }
+      : {};
   const announcement = "الموضع " + description + ". " + message;
   const previous = useRef(game.x);
   useEffect(() => {
@@ -111,7 +129,7 @@ export function Placement({
     previous.current = game.x;
   }, [game.x, announcement]);
   return (
-    <>
+    <View {...keys} style={{ gap: 10 }}>
       <Heading
         focus={focus}
         text={title}
@@ -119,6 +137,7 @@ export function Placement({
       />
       <View
         style={[s.notice, { backgroundColor: paper }]}
+        nativeID="tower-balance"
         accessible
         accessibilityLanguage="ar-SA"
         accessibilityLiveRegion="polite"
@@ -157,29 +176,29 @@ export function Placement({
       >
         <Arrow
           right={false}
-          disabled={game.x <= min}
+          disabled={busy || game.x <= min}
           press={() => send({ x: game.x - STEP })}
         />
         <Arrow
           right
-          disabled={game.x >= max}
+          disabled={busy || game.x >= max}
           press={() => send({ x: game.x + STEP })}
         />
       </View>
       <Button
+        moveControl
         primary
         tone={balance.status === "falling" ? "no" : undefined}
         label="ضع القطعة"
         hint={message}
+        describedBy="tower-balance"
         disabled={busy}
         press={() => send("place")}
       />
       <Line size={16} color={c.muted}>
-        {game.blocks.length === 0
-          ? "حرّك القطعة الشفافة واختر موضعها فوق القاعدة."
-          : "جرّب الجهة المقابلة للميل. كلما زاد وزن القطعة زاد أثرها في الاتزان."}
+        {tip}
       </Line>
-    </>
+    </View>
   );
 }
 const s = StyleSheet.create({
@@ -197,13 +216,13 @@ const s = StyleSheet.create({
     flexBasis: "auto",
     borderRadius: 16,
     minHeight: 52,
-    backgroundColor: c.ink,
     alignItems: "center",
     justifyContent: "center",
     gap: 12,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
+  focused: { outlineWidth: 3, outlineOffset: 2, outlineColor: "#A36C00" },
   chevron: {
     height: 11,
     width: 11,

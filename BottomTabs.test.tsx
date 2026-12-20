@@ -10,7 +10,9 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import App from "./App";
 import { kiteKey } from "./kiteStorage";
 import { snakeKey } from "./snakeStorage";
-import { read, write } from "./storage";
+import { key, read, write } from "./storage";
+import { startTower, towerQuestion, towerStep } from "./tower/game";
+import * as towerStorage from "./tower/storage";
 import { initial, start } from "./engine";
 
 let mockFontScale = 1;
@@ -44,15 +46,34 @@ beforeEach(async () => {
     .spyOn(AccessibilityInfo, "announceForAccessibility")
     .mockImplementation(() => {});
   await AsyncStorage.clear();
+  jest.clearAllMocks();
 });
 afterEach(() => {
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
+function pause() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+async function tick(ms: number) {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+}
 async function tap(label: string) {
   await act(async () => {
     fireEvent.press(screen.getByText(label));
   });
+}
+async function confirmErase() {
+  await tap("إعدادات");
+  await tap("مسح تقدّمي");
+  await tap("تأكيد حذف التقدّم");
 }
 function selected(name: string) {
   expect(screen.getByRole("tab", { name, selected: true })).toBeTruthy();
@@ -134,6 +155,174 @@ test("فشل مسح الألعاب يبقي التقدّم الأساسي إلى
   selected("ألعاب");
   expect(await read()).toEqual(initial());
 });
+
+test("تلغي المهلة المسح قبل حسم تثبيت القطعة ولا يحذف الحفظ المتأخر أي تقدّم", async () => {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+  const back = jest.spyOn(BackHandler, "addEventListener");
+  const game = start(initial());
+  await write(game);
+  const tower = startTower(game);
+  const placing = towerStep(tower, { choice: towerQuestion(tower)!.answer });
+  await towerStorage.writeTower(placing, null);
+  await renderAsync(<App />);
+  await tap("برج التوازن");
+  const gate = pause();
+  const save = jest.mocked(AsyncStorage.setItem).getMockImplementation()!;
+  jest.mocked(AsyncStorage.setItem).mockImplementationOnce(async (k, value) => {
+    await gate.wait;
+    await save(k, value);
+  });
+  try {
+    await tap("ضع القطعة");
+    await tick(6100);
+    await tap("الألعاب");
+    await confirmErase();
+    await tick(120000);
+    expect(screen.getByText(/أُلغي طلب المسح/)).toBeTruthy();
+    expect(screen.getByText("إلغاء")).toBeTruthy();
+    expect(screen.getByText("إعادة المحاولة")).toBeTruthy();
+    expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+    act(() => {
+      expect(back.mock.calls.at(-1)![1]()).toBe(true);
+    });
+    selected("إعدادات");
+  } finally {
+    await act(async () => {
+      gate.release();
+    });
+  }
+  expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+  expect((await towerStorage.readTower())!.blocks).toHaveLength(1);
+  expect(await read()).toEqual(game);
+  selected("إعدادات");
+});
+
+test("انقضاء مهلة القفل لا يمرّر المسح القديم مع إعادة المحاولة", async () => {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+  await write(start(initial()));
+  await renderAsync(<App />);
+  const gate = pause();
+  jest.spyOn(towerStorage, "withTowerLock").mockImplementation(async (task) => {
+    await gate.wait;
+    return task();
+  });
+  await confirmErase();
+  await tick(6100);
+  await tap("إعادة المحاولة");
+  expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+  await act(async () => {
+    gate.release();
+  });
+  expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(1);
+  expect(await read()).toEqual(initial());
+  selected("ألعاب");
+});
+
+test("العودة بعد تعليق المؤقّت لا تبدأ الحذف المتأخر عند إتاحة القفل", async () => {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+  const game = start(initial());
+  await write(game);
+  await renderAsync(<App />);
+  const gate = pause();
+  jest
+    .spyOn(towerStorage, "withTowerLock")
+    .mockImplementationOnce(async (task) => {
+      await gate.wait;
+      return task();
+    });
+  await confirmErase();
+  jest.setSystemTime(Date.now() + 120000);
+  await act(async () => {
+    gate.release();
+  });
+  await tap("إلغاء");
+  selected("إعدادات");
+  expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+  expect(await read()).toEqual(game);
+});
+
+test("رفض طلب القفل يتيح الإلغاء من دون إبلاغ اللاعب بحذف جزئي", async () => {
+  await renderAsync(<App />);
+  jest.spyOn(towerStorage, "withTowerLock").mockRejectedValueOnce(new Error());
+  await confirmErase();
+  expect(screen.getByText(/تعذّر بدء مسح التقدّم/)).toBeTruthy();
+  expect(AsyncStorage.multiRemove).not.toHaveBeenCalled();
+  await tap("إلغاء");
+  selected("إعدادات");
+});
+
+test("الرجوع بعد رفض المسح مرتين يعيد قراءة ما بقي بعد الحذف الجزئي", async () => {
+  await write(start(initial()));
+  await renderAsync(<App />);
+  expect(screen.getByText("متابعة جولة المئة")).toBeTruthy();
+  const remove = jest.mocked(AsyncStorage.multiRemove).getMockImplementation()!;
+  jest
+    .mocked(AsyncStorage.multiRemove)
+    .mockRejectedValueOnce(new Error())
+    .mockImplementationOnce(async () => {
+      await remove([key]);
+      throw new Error();
+    });
+  await confirmErase();
+  await tap("إعادة المحاولة");
+  expect(screen.getByText(/تعذّر إتمام مسح التقدّم/)).toBeTruthy();
+  expect(screen.queryByRole("tab")).toBeNull();
+  jest.mocked(AsyncStorage.getItem).mockClear();
+  await tap("العودة إلى الألعاب");
+  expect(AsyncStorage.getItem).toHaveBeenCalledWith(key);
+  expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+  expect(screen.getByText("ابدأ جولة المئة")).toBeTruthy();
+  selected("ألعاب");
+});
+
+test("تعذّر القراءة عند الرجوع بعد رفض المسح لا يكشف الجولة القديمة ولا يكرّر الحذف", async () => {
+  const back = jest.spyOn(BackHandler, "addEventListener");
+  await write(start(initial()));
+  await renderAsync(<App />);
+  jest.mocked(AsyncStorage.multiRemove).mockRejectedValueOnce(new Error());
+  await confirmErase();
+  jest.mocked(AsyncStorage.getItem).mockRejectedValueOnce(new Error());
+  await act(async () => {
+    expect(back.mock.calls.at(-1)![1]()).toBe(true);
+  });
+  expect(screen.getByText(/تعذرت قراءة التقدم/)).toBeTruthy();
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+  await tap("إعادة المحاولة");
+  expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("متابعة جولة المئة")).toBeTruthy();
+  selected("ألعاب");
+});
+
+test("لا تتيح مهلة المسح بعد بدئه إعادة الحذف أو اللعب قبل وصول النتيجة", async () => {
+  jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+  const back = jest.spyOn(BackHandler, "addEventListener");
+  await write(start(initial()));
+  await renderAsync(<App />);
+  const gate = pause();
+  const remove = jest.mocked(AsyncStorage.multiRemove).getMockImplementation()!;
+  jest.mocked(AsyncStorage.multiRemove).mockImplementationOnce(async (keys) => {
+    await gate.wait;
+    await remove(keys);
+  });
+  await confirmErase();
+  await tick(6100);
+  expect(screen.getByText(/بدأ مسح التقدّم وتأخّر تأكيده/)).toBeTruthy();
+  act(() => {
+    expect(back.mock.calls.at(-1)![1]()).toBe(true);
+  });
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.queryByText("إعادة المحاولة")).toBeNull();
+  expect(screen.queryByText("إلغاء")).toBeNull();
+  await act(async () => {
+    gate.release();
+  });
+  expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(1);
+  expect(await read()).toEqual(initial());
+  selected("ألعاب");
+});
+
 test("تكبير النص يعرض التسميات كاملة بصفوف داخل الشريط السفلي", async () => {
   mockFontScale = 2;
   try {

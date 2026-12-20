@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text } from "react-native";
+import { Platform, View, Text } from "react-native";
 import { type ChartData, Charts } from "./Charts";
 import { Geometry } from "./Geometry";
 import { Formula, MathOption } from "./Formula";
@@ -263,14 +263,19 @@ export function Presentation({ q }: { q: Question }) {
   if (!f || (!f.panel && !f.terms)) return null;
   const pair = f.code.endsWith("c"),
     sequence = f.code[0] === "s" && !pair;
+  // A wide formula can be keyboard-focusable. Keep just its scroll region
+  // available on web, while the question heading speaks the actual terms.
+  const webTerms = Platform.OS === "web" && !!f.terms && !sequence;
+  const visual = (node: React.ReactNode) =>
+    webTerms ? <View aria-hidden>{node}</View> : node;
   return (
     <View
-      aria-hidden
+      aria-hidden={!webTerms}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={{ padding: 8, gap: 8, borderRadius: 16, backgroundColor: "white" }}
     >
-      {f.panel && <Picture panel={f.panel} />}
+      {f.panel && visual(<Picture panel={f.panel} />)}
       {f.terms?.some(
         (term) =>
           Array.isArray(term) &&
@@ -280,11 +285,12 @@ export function Presentation({ q }: { q: Question }) {
             .some(
               (side) => Array.isArray(side) && ["−", "group"].includes(side[0]),
             ),
-      ) && (
-        <Line size={16} color={c.muted}>
-          اقرأ العمليات داخل الأقواس من اليمين.
-        </Line>
-      )}
+      ) &&
+        visual(
+          <Line size={16} color={c.muted}>
+            اقرأ العمليات داخل الأقواس من اليمين.
+          </Line>,
+        )}
       {f.terms && (
         <View style={sequence ? [row, { flexWrap: "wrap" }] : { gap: 6 }}>
           {f.terms.map((v, i) => (
@@ -292,17 +298,18 @@ export function Presentation({ q }: { q: Question }) {
               key={i}
               style={{ borderRadius: 10, padding: 5, backgroundColor: c.paper }}
             >
-              {pair && (
-                <Line bold color={c.sea}>
-                  {i === 0 ? "الكمية الأولى" : "الكمية الثانية"}
-                </Line>
-              )}
+              {pair &&
+                visual(
+                  <Line bold color={c.sea}>
+                    {i === 0 ? "الكمية الأولى" : "الكمية الثانية"}
+                  </Line>,
+                )}
               {typeof v === "string" ? (
-                <Line>{v}</Line>
+                visual(<Line>{v}</Line>)
               ) : sequence ? (
                 <MathOption expr={v} />
               ) : (
-                <Formula expr={v} />
+                <Formula expr={v} inHeading={webTerms} />
               )}
             </View>
           ))}

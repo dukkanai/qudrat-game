@@ -12,9 +12,17 @@ import type { State } from "../engine";
 import { digits as d } from "../reading";
 import { Button, colors as c, Line, ReducedMotion, styles as s } from "../ui";
 import { Challenge } from "./Challenge";
-import { jointName, Placement } from "./Placement";
+import { Placement } from "./Placement";
+import { firstRescue, jointName } from "./guidance";
 import { TowerScene } from "./Scene";
-import { candidate, height, towerQuestion, type Tower } from "./game";
+import {
+  candidate,
+  hasLanding,
+  height,
+  towerQuestion,
+  TURNS,
+  type Tower,
+} from "./game";
 import { analyze, type Balance } from "./physics";
 import { useTower } from "./useTower";
 
@@ -25,11 +33,18 @@ const sample = [
   { x: -18, mass: 1 },
 ];
 
-export function TowerCard({ open }: { open: () => void }) {
+export function TowerCard({
+  open,
+  buttonRef,
+}: {
+  open: () => void;
+  buttonRef?: React.Ref<View>;
+}) {
   const { width, fontScale } = useWindowDimensions();
   const narrow = width / fontScale < 280;
   return (
     <GamePressable
+      ref={buttonRef}
       accessibilityRole="button"
       accessibilityLabel="برج التوازن"
       accessibilityLanguage="ar-SA"
@@ -74,7 +89,10 @@ function Result({
   replay: () => void;
 }) {
   const lost = game.phase === "collapsed";
+  const noLanding =
+    lost && !hasLanding(game.blocks.slice(0, -1), candidate(game).mass);
   const title = lost ? "اختلّ التوازن" : "اكتملت الجولة";
+  const rescue = firstRescue(game.blocks);
   return (
     <>
       <Heading text={title} label={title} color={lost ? c.wrong : c.sea} />
@@ -82,13 +100,24 @@ function Result({
         <Line>
           {"وصل مركز الثقل إلى حافة التلامس فوق " +
             jointName(balance) +
-            " أو تجاوزها. جرّب تحريك القطعة إلى " +
-            (balance.direction > 0 ? "اليسار." : "اليمين.")}
+            " أو تجاوزها. " +
+            (noLanding
+              ? "لم يكن لهذه القطعة موضع يمنع السقوط. خفّف الميل في الأدوار السابقة."
+              : "جرّب تحريك القطعة إلى " +
+                (balance.direction > 0 ? "اليسار." : "اليمين."))}
         </Line>
       )}
       <Line bold>
-        {(lost ? "ارتفاعك قبل السقوط " : "ارتفاعك النهائي ") + d(height(game))}
+        {height(game) === TURNS
+          ? "بنيت البرج كاملًا!"
+          : (lost ? "ارتفاعك قبل السقوط " : "ارتفاعك النهائي ") +
+            d(height(game))}
       </Line>
+      {rescue > 0 && (
+        <Line color={c.sea} bold>
+          {"أعادت القطعة الثقيلة رقم " + d(rescue) + " الاتزان إلى برجك."}
+        </Line>
+      )}
       <Button primary label="العب من جديد" press={replay} disabled={busy} />
     </>
   );
@@ -124,10 +153,20 @@ export function TowerScreen({ solo, feedback, mute, exit }: Props) {
   const ghost = game?.phase === "placing" ? candidate(game) : undefined;
   const compact = !!question && !ghost && !moving;
   const sceneWidth = Math.min(620, width) - 36;
+  // Leave room for both arrows and the complete landing button on short screens.
+  const controlsHeight = 418;
   const sceneHeight = compact
     ? 140
     : Math.round(
-        Math.max(208, Math.min(340, screenHeight * 0.37, sceneWidth * 0.92)),
+        Math.max(
+          148,
+          Math.min(
+            340,
+            screenHeight * 0.37,
+            sceneWidth * 0.92,
+            screenHeight - controlsHeight,
+          ),
+        ),
       );
   const balance =
     game && analyze(ghost ? [...game.blocks, ghost] : game.blocks);

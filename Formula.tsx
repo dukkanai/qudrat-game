@@ -1,8 +1,8 @@
 import React from "react";
-import { View, Text, ScrollView } from "react-native";
+import { Platform, View, Text, ScrollView } from "react-native";
 import { digits } from "./reading";
 import type { Question } from "./engine";
-import { colors } from "./ui";
+import { colors, Line } from "./ui";
 
 import { say, type Expr } from "./arithmetic";
 export { say, type Expr };
@@ -147,29 +147,59 @@ export function MathOption({ expr }: { expr: Expr }) {
     </View>
   );
 }
-export function Formula({ expr }: { expr: Expr }) {
+export function Formula({
+  expr,
+  inHeading = false,
+}: {
+  expr: Expr;
+  inHeading?: boolean;
+}) {
+  const [windowWidth, setWindowWidth] = React.useState(0);
+  const [contentWidth, setContentWidth] = React.useState(0);
+  const overflow = windowWidth > 0 && contentWidth > windowWidth + 1;
+  // "group" keeps the same web element when zoom or rotation changes its
+  // overflow. Replacing the element would detach the layout observer.
+  const scrollProps =
+    Platform.OS === "web" && overflow
+      ? {
+          role: "group" as const,
+          tabIndex: 0 as const,
+          accessibilityLabel: "صيغة قابلة للتمرير أفقيًا",
+        }
+      : {};
   return (
-    <ScrollView
-      horizontal
-      contentContainerStyle={{
-        padding: 12,
-        flexGrow: 1,
-        justifyContent: "center",
-      }}
-    >
-      <View
-        accessible
-        accessibilityLanguage="ar-SA"
-        accessibilityLabel={say(expr)}
+    <>
+      <ScrollView
+        {...scrollProps}
+        horizontal
+        onLayout={({ nativeEvent }) => setWindowWidth(nativeEvent.layout.width)}
+        onContentSizeChange={setContentWidth}
+        contentContainerStyle={{
+          padding: 12,
+          flexGrow: 1,
+          justifyContent: "center",
+        }}
       >
         <View
-          aria-hidden
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
+          aria-hidden={inHeading}
+          accessible={!inHeading}
+          accessibilityLanguage="ar-SA"
+          accessibilityLabel={inHeading ? undefined : say(expr)}
         >
-          {draw(expr)}
+          <View
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {draw(expr)}
+          </View>
         </View>
-      </View>
-    </ScrollView>
+      </ScrollView>
+      {overflow && (
+        <Line size={15} color={colors.muted}>
+          مرّر أفقيًا لرؤية الصيغة كاملة.
+        </Line>
+      )}
+    </>
   );
 }

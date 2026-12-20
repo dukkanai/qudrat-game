@@ -1,6 +1,7 @@
 import { initial, start } from "../engine";
 import {
   candidate,
+  hasLanding,
   height,
   limits,
   REACH,
@@ -140,6 +141,44 @@ test("وزن القطعة الصعبة قد يعيد الاتزان عند وض�
   expect(fixed.blocks.at(-1)).toEqual({ x: 20, mass: 3 });
   expect(analyze(fixed.blocks).status).toBe("stable");
 });
+
+test.each([-1, 1])(
+  "لا يبقى موضع للقطعة الثقيلة عند تعارض الوصلات في الاتجاه %i",
+  (sign) => {
+    let t = startTower();
+    for (const x of [10, 50, 40, 30, 0, 30, 20, 0, -30, -50])
+      t = place(t, x === 0 ? 0 : sign * x);
+    expect(t.phase).toBe("question");
+    expect(candidate(t).mass).toBe(3);
+    expect(hasLanding(t.blocks, 3)).toBe(false);
+    const { min, max } = limits(t);
+    for (let x = min; x <= max; x += STEP)
+      expect(place(t, x).phase).toBe("collapsed");
+  },
+);
+
+test.each([-1, 1])(
+  "موضع وحيد مع تحذير للمتوسطة يختفي بعد تفويت الدور وبدء الصعب في الاتجاه %i",
+  (sign) => {
+    let t = startTower();
+    expect(hasLanding(t.blocks, 1)).toBe(true);
+    for (const x of [50, 40, 30, 30, 30, 0, 10, -10, -50])
+      t = place(t, x === 0 ? 0 : sign * x);
+    expect(candidate(t).mass).toBe(2);
+    expect(hasLanding(t.blocks, 2)).toBe(true);
+    const { min, max } = limits(t);
+    const safe = [];
+    for (let x = min; x <= max; x += STEP)
+      if (place(t, x).phase !== "collapsed") safe.push(x);
+    expect(safe).toEqual([-10 * sign]);
+    expect(analyze(place(t, safe[0]).blocks).status).toBe("warning");
+
+    const next = resume(towerStep(answer(t, false), "continue"));
+    expect(next.blocks).toEqual(t.blocks);
+    expect(candidate(next).mass).toBe(3);
+    expect(hasLanding(next.blocks, candidate(next).mass)).toBe(false);
+  },
+);
 
 test("تكرار التثبيت دون تصحيح الموضع يهدم البرج ولا يمنح ارتفاع القطعة الساقطة", () => {
   let t = startTower();

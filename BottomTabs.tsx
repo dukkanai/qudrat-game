@@ -2,6 +2,7 @@ import { GamePressable } from "./TapGuard";
 import React, { useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Platform,
   StyleSheet,
   useWindowDimensions,
   Text,
@@ -88,7 +89,10 @@ export function BottomTabs({
 }) {
   const { width, fontScale } = useWindowDimensions();
   // Reserve enough inline space for the longest Arabic label.
-  const stacked = (Math.min(width, 620) - 28) / 3 < 66 * fontScale;
+  // Browser text zoom can change the label size without updating fontScale.
+  const [labelWidth, setLabelWidth] = useState(0);
+  const stacked =
+    (Math.min(width, 620) - 28) / 3 < Math.max(66 * fontScale, labelWidth);
   const [focused, focus] = useState<Tab>();
   const previous = useRef(current);
   useEffect(() => {
@@ -115,6 +119,7 @@ export function BottomTabs({
             accessibilityLanguage="ar-SA"
             accessibilityRole="tab"
             accessibilityLabel={label}
+            aria-selected={selected}
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             onPress={() => select(id)}
@@ -129,7 +134,17 @@ export function BottomTabs({
             ]}
           >
             <Icon tab={id} color={color} />
-            <Text style={[s.label, { color }]}>{label}</Text>
+            <Text
+              onLayout={
+                Platform.OS === "web" && id === "settings"
+                  ? (event) =>
+                      setLabelWidth(Math.ceil(event.nativeEvent.layout.width))
+                  : undefined
+              }
+              style={[s.label, { color }]}
+            >
+              {label}
+            </Text>
           </GamePressable>
         );
       })}

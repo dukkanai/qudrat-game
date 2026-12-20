@@ -1,6 +1,11 @@
 import React from "react";
-import { View } from "react-native";
-import { render, screen, within } from "@testing-library/react-native";
+import { ScrollView, View } from "react-native";
+import {
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react-native";
 import { Expr, Formula, say, solution } from "./Formula";
 import { bank } from "./engine";
 import { digits } from "./reading";
@@ -31,6 +36,18 @@ test("ارتباط الرسم والجدول بالحل", () => {
     "كسر بسطه ٢٠ ومقامه ٢٠ زائد ٣٠ نهاية الكسر يساوي ٤٠ في المئة",
     "كسر بسطه ١٤ ومقامه ٢ نهاية الكسر ضرب ٩ يساوي ٦٣",
   ]);
+});
+test("تظهر إشارة تمرير الصيغة عند تجاوز عرضها المساحة المتاحة فقط", () => {
+  render(<Formula expr={["−", 12, 5]} />);
+  const scroll = screen.UNSAFE_getByType(ScrollView);
+  const resize = (width: number) =>
+    fireEvent(scroll, "layout", { nativeEvent: { layout: { width } } });
+  resize(258);
+  fireEvent(scroll, "contentSizeChange", 335, 65);
+  expect(screen.getByText(/مرّر أفقيًا/)).toBeTruthy();
+  expect(screen.getByLabelText("١٢ ناقص ٥")).toBeTruthy();
+  resize(355);
+  expect(screen.queryByText(/مرّر أفقيًا/)).toBeNull();
 });
 test("الإجابات المحسوبة حسب الدروس ومطابقة مفتاح كل سؤال", () => {
   const answers = [

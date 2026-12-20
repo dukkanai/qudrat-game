@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { BackHandler, ScrollView, StatusBar, View } from "react-native";
+import {
+  BackHandler,
+  Platform,
+  ScrollView,
+  StatusBar,
+  View,
+} from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import {
   bank,
@@ -26,7 +32,8 @@ import { BoutiqueScreen } from "./boutique/BoutiqueScreen";
 import { afterBoutiqueWrite, boutiqueKey } from "./boutique/storage";
 import { KiteScreen } from "./KiteScreen";
 import { TowerScreen, TowerCard } from "./tower/TowerScreen";
-import { afterTowerWrite, towerKey } from "./tower/storage";
+import { clearRevision } from "./tower/revision";
+import { afterTowerWrite, towerKey, withTowerLock } from "./tower/storage";
 import { TapGuard } from "./TapGuard";
 import { useMotion } from "./useMotion";
 import { useSound } from "./useSound";
@@ -38,6 +45,48 @@ type Page =
 type Action = "reset" | "save" | "answer" | "hint";
 type Pending = { value: State; action: Action };
 const transitionMs = 600;
+const storageTimeoutMs = 6000;
+
+// Only waiting for writers and the shared lock can be cancelled. Once
+// multiRemove starts, keep the app locked until storage confirms its outcome.
+async function clearProgress(beginRemoval: () => boolean) {
+  // A suspended tab may resume a queued lock before dispatching overdue timers.
+  const expiresAt = Date.now() + storageTimeoutMs;
+  let expired = false;
+  const tooLate = () => expired || Date.now() >= expiresAt;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<false>((resolve) => {
+    timeout = setTimeout(() => {
+      expired = true;
+      resolve(false);
+    }, storageTimeoutMs);
+  });
+  const remove = Promise.all([
+    afterSnakeWrite(),
+    afterBoutiqueWrite(),
+    afterTowerWrite(),
+  ]).then(() => {
+    if (tooLate()) return false;
+    return withTowerLock(async () => {
+      if (tooLate() || !beginRemoval()) return false;
+      clearTimeout(timeout);
+      await AsyncStorage.multiRemove([
+        kiteKey,
+        snakeKey,
+        boutiqueKey,
+        towerKey,
+        key,
+      ]);
+      await clearRevision();
+      return true;
+    });
+  });
+  try {
+    return await Promise.race([deadline, remove]);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
 
 function Solo() {
   const [state, set] = useState<State>();
@@ -57,8 +106,11 @@ function Solo() {
   const pending = useRef<Pending | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scroll = useRef<ScrollView>(null);
+  const towerButton = useRef<View>(null);
+  const previousPage = useRef(page);
   const [replacement, replace] = useState<State>();
   const [reset, confirmReset] = useState(false);
+  const [resetStep, setResetStep] = useState<"waiting" | "removing">();
   const sound = useSound();
   const motion = useMotion();
   const g = state?.game;
@@ -70,13 +122,32 @@ function Solo() {
       : "جولة المئة";
   const showingSuccess = transition && !g?.done;
   useEffect(() => {
+    const fromTower = previousPage.current === "tower";
+    previousPage.current = page;
+    if (Platform.OS === "web" && fromTower && page === "home") {
+      towerButton.current?.focus();
+      return;
+    }
     if (page === "skills" && pendingLesson.current !== undefined) return;
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [page, state?.session, g?.index, g?.done, error]);
   useEffect(() => {
     void persist();
-    return () => clearTimeout(timer.current);
+    return () => {
+      pending.current = undefined;
+      clearTimeout(timer.current);
+    };
   }, []);
+  function leaveReset() {
+    if (lock.current || pending.current?.action !== "reset") return;
+    // A rejected multiRemove may have removed only some games. Reload before
+    // allowing play, even if the previous in-memory game looked valid.
+    if (!state) return void persist();
+    pending.current = undefined;
+    setResetStep(undefined);
+    fail("");
+    go("settings");
+  }
   function home() {
     if (lock.current) return;
     showHelp(false);
@@ -89,11 +160,15 @@ function Solo() {
       page === "snake" ||
       page === "kite" ||
       page === "tower" ||
-      error
+      (error && !resetStep)
     )
       return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       if (lock.current) return true;
+      if (error && resetStep) {
+        leaveReset();
+        return true;
+      }
       if (page === "home") return false;
       if (page === "clear") go("settings");
       else if (page === "play" && help) closeHelp();
@@ -102,7 +177,7 @@ function Solo() {
       return true;
     });
     return () => back.remove();
-  }, [page, help, error]);
+  }, [page, help, error, resetStep]);
   async function persist(value?: State, action: Action = "save") {
     const answer = action === "answer";
     if (lock.current) return;
@@ -110,38 +185,63 @@ function Solo() {
     pending.current = value ? { value, action } : undefined;
     mark(true);
     fail("");
-    const timeout = setTimeout(
-      () =>
-        fail(
-          "تأخّر الحفظ. إذا طال الانتظار، أعد فتح التطبيق لتراجع آخر تقدّم محفوظ.",
-        ),
-      6000,
-    );
+    setResetStep(action === "reset" ? "waiting" : undefined);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let removing = false;
     let saved: State;
     try {
-      if (value) {
-        if (action === "reset") {
-          await Promise.all([
-            afterSnakeWrite(),
-            afterBoutiqueWrite(),
-            afterTowerWrite(),
-          ]);
-          await AsyncStorage.multiRemove([
-            kiteKey,
-            snakeKey,
-            boutiqueKey,
-            towerKey,
-            key,
-          ]);
-        } else await write(value);
+      if (action === "reset" && value) {
+        confirmReset(false);
+        const removed = await clearProgress(() => {
+          if (pending.current?.value !== value) return false;
+          removing = true;
+          setResetStep("removing");
+          latest.current = undefined;
+          set(undefined);
+          timeout = setTimeout(
+            () =>
+              fail(
+                "بدأ مسح التقدّم وتأخّر تأكيده. انتظر، وإذا طال الانتظار فأعد فتح التطبيق للتحقّق من التقدّم المتبقّي.",
+              ),
+            storageTimeoutMs,
+          );
+          return true;
+        });
+        if (!removed) {
+          fail("طال الانتظار. أُلغي طلب المسح قبل أن يبدأ.");
+          lock.current = false;
+          return;
+        }
         saved = value;
-      } else saved = await read();
+      } else {
+        timeout = setTimeout(
+          () =>
+            fail(
+              value
+                ? "تأخّر الحفظ. إذا طال الانتظار، أعد فتح التطبيق لتراجع آخر تقدّم محفوظ."
+                : "تأخّرت قراءة التقدّم. إذا طال الانتظار، أعد فتح التطبيق.",
+            ),
+          storageTimeoutMs,
+        );
+        if (value) {
+          await write(value);
+          saved = value;
+        } else saved = await read();
+      }
     } catch {
-      fail(
-        value
-          ? "تعذر حفظ التقدم. أعد المحاولة لإكمال الحفظ."
-          : "تعذرت قراءة التقدم المحفوظ. أعد المحاولة أو ابدأ من جديد بعد مسح البيانات.",
-      );
+      if (action === "reset") {
+        fail(
+          removing
+            ? "تعذّر إتمام مسح التقدّم. قد يكون بعض التقدّم قد مُسح."
+            : "تعذّر بدء مسح التقدّم. أُلغي الطلب.",
+        );
+      } else {
+        fail(
+          value
+            ? "تعذر حفظ التقدم. أعد المحاولة لإكمال الحفظ."
+            : "تعذرت قراءة التقدم المحفوظ. أعد المحاولة أو ابدأ من جديد بعد مسح البيانات.",
+        );
+      }
       lock.current = false;
       return;
     } finally {
@@ -149,6 +249,7 @@ function Solo() {
       mark(false);
     }
     pending.current = undefined;
+    setResetStep(undefined);
     latest.current = saved;
     showHelp(action === "hint");
     // Keep the answered card in place for one short, static acknowledgement.
@@ -277,23 +378,36 @@ function Solo() {
                     persist(pending.current?.value, pending.current?.action)
                   }
                 />
-                {!state && (
+                {resetStep ? (
                   <Button
-                    label={
-                      reset
-                        ? "تأكيد مسح التقدم والبدء من جديد"
-                        : "مسح التقدم المحلي"
-                    }
-                    press={() =>
-                      reset
-                        ? persist(initialState(), "reset")
-                        : confirmReset(true)
-                    }
+                    label={state ? "إلغاء" : "العودة إلى الألعاب"}
+                    press={leaveReset}
                   />
+                ) : (
+                  !state && (
+                    <Button
+                      label={
+                        reset
+                          ? "تأكيد مسح التقدم والبدء من جديد"
+                          : "مسح التقدم المحلي"
+                      }
+                      press={() =>
+                        reset
+                          ? persist(initialState(), "reset")
+                          : confirmReset(true)
+                      }
+                    />
+                  )
                 )}
               </>
             )}
           </>
+        ) : resetStep ? (
+          <Line>
+            {resetStep === "waiting"
+              ? "في انتظار اكتمال الحفظ قبل المسح"
+              : "جارٍ مسح التقدّم"}
+          </Line>
         ) : !state ? (
           <Line>جارٍ تجهيز التدريب</Line>
         ) : (
@@ -335,7 +449,7 @@ function Solo() {
                 <Line title size={23}>
                   اختر تحدّيك
                 </Line>
-                <TowerCard open={() => go("tower")} />
+                <TowerCard buttonRef={towerButton} open={() => go("tower")} />
                 <Button primary label="العب على مهارة" press={openSkills} />
                 <Button
                   label={
