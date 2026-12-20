@@ -1,6 +1,13 @@
 import React from "react";
 import { View, useWindowDimensions } from "react-native";
-import { Button, colors as c, Figure, Line, styles as s } from "./ui";
+import {
+  Button,
+  TeachingLine,
+  colors as c,
+  Figure,
+  Line,
+  styles as s,
+} from "./ui";
 import { Presentation, OptionContent } from "./Formats";
 import { Illustration } from "./Scenery";
 import { Diagram } from "./Diagram";
@@ -131,9 +138,9 @@ export function KiteCard({
               <Line bold color={c.wrong}>
                 {"اختيارك " + letters[choice] + "، " + q.choices[choice]}
               </Line>
-              <Line>{q.explanations[choice]}</Line>
+              <TeachingLine>{q.explanations[choice]}</TeachingLine>
               <Line title>خطوات الحل</Line>
-              <Line>{strategy(q).worked}</Line>
+              <TeachingLine>{strategy(q).worked}</TeachingLine>
               <Line bold color={c.sea}>
                 {"الصواب " + letters[q.answer] + "، " + q.choices[q.answer]}
               </Line>

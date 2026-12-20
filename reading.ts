@@ -46,7 +46,16 @@ export function narration(q: Question) {
 }
 
 export function scoreMessage(score: number) {
-  if (score === 0) return "لديك ٠ نقاط";
-  const unit = score >= 3 && score <= 10 ? " نقاط" : " نقطة";
-  return "لقد ربحت " + digits(score) + unit;
+  return "رصيدك " + digits(score) + " من ١٠٠";
+}
+
+// Keep the reviewed script for speech. On screen, replace paired spoken
+// delimiters, including nested groups, but leave ordinary prose intact.
+export function writtenStep(script: string) {
+  const text = script.replace(
+    /^للوصول إلى المطلوب، (?:نفّذ العملية الأخيرة بنفسك\. احسب|أتمّ الحل بحساب|بقي أن تحسب) (?=\S)/,
+    "احسب ",
+  );
+  if (!text.includes("نهاية القوسين")) return text;
+  return text.replace(/بين قوسين /g, "(").replace(/ نهاية القوسين/g, ")");
 }

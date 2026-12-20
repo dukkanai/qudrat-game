@@ -1,7 +1,7 @@
 import { GamePressable } from "./TapGuard";
 import React, { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { alternative, digits, speak } from "./reading";
+import { alternative, digits, speak, writtenStep } from "./reading";
 import type { Question } from "./engine";
 
 export const ReducedMotion = React.createContext(true);
@@ -84,6 +84,19 @@ export function Line({
     </Text>
   );
 }
+export function TeachingLine({
+  children,
+  bold,
+}: {
+  children: string;
+  bold?: boolean;
+}) {
+  return (
+    <Line bold={bold} spoken={children}>
+      {writtenStep(children)}
+    </Line>
+  );
+}
 export function Button({
   content,
   label,
@@ -94,6 +107,7 @@ export function Button({
   tone,
   disabled = false,
   hint,
+  scrollsToHint,
 }: {
   content?: React.ReactNode;
   label: string;
@@ -104,6 +118,7 @@ export function Button({
   tone?: "yes" | "no";
   disabled?: boolean;
   hint?: string;
+  scrollsToHint?: boolean;
 }) {
   const reduced = React.useContext(ReducedMotion);
   const [focused, focus] = useState(false);
@@ -116,6 +131,7 @@ export function Button({
         : "white";
   return (
     <GamePressable
+      scrollsToHint={scrollsToHint}
       accessibilityLanguage="ar-SA"
       accessibilityRole="button"
       accessible

@@ -60,7 +60,18 @@ function Opening({ busy, send }: Controls) {
   );
 }
 
-function Visit({ state: b, busy, send }: Controls) {
+function Visit({
+  state: b,
+  busy,
+  send,
+  reveal,
+  hidden,
+  toggle,
+}: Controls & {
+  reveal: (target: View | null) => void;
+  hidden: boolean;
+  toggle: () => void;
+}) {
   const n = b.station,
     t = b.lessons!.tickets[n];
   const win = earned(b, n);
@@ -110,7 +121,9 @@ function Visit({ state: b, busy, send }: Controls) {
         ticket={t}
         disabled={busy}
         answer={(choice) => send({ choice })}
-        help={() => send("help")}
+        reveal={reveal}
+        hidden={hidden}
+        help={t.assisted ? toggle : () => send("help")}
       />
       {t.choice !== null &&
         (n === 1 && win ? (
@@ -201,8 +214,21 @@ export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
   const current = useRef<Boutique | undefined>(undefined);
   const retry = useRef<Boutique | undefined>(undefined);
   const scroll = useRef<ScrollView>(null);
-  const panelY = useRef(0),
-    studioY = useRef(0);
+  const panel = useRef<View>(null);
+  const panelY = useRef(0);
+  const [hidden, hideHelp] = useState(false);
+  // Measure after the new layout. Folding the order changes the studio's
+  // position without changing its size, so its onLayout might not fire.
+  function reveal(target: View | null) {
+    if (!panel.current || !target) return;
+    target.measureLayout?.(panel.current, (_, y) => {
+      if (panel.current && alive.current)
+        scroll.current?.scrollTo({
+          y: Math.max(0, panelY.current + y - 12),
+          animated: false,
+        });
+    });
+  }
   const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     alive.current = true;
@@ -216,7 +242,14 @@ export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       if (error) exit();
       else if (!lock.current) {
-        if (state?.page === "closet") send("back");
+        if (
+          state?.page === "station" &&
+          !hidden &&
+          state.lessons!.tickets[state.station].assisted &&
+          state.lessons!.tickets[state.station].choice === null
+        )
+          hideHelp(true);
+        else if (state?.page === "closet") send("back");
         else exit();
       }
       return true;
@@ -272,18 +305,10 @@ export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
       saved.lessons!.tickets[saved.station].choice !== null;
     const switched = previous && previous.page !== saved.page;
     if (switched || answered) {
+      hideHelp(false);
       scroll.current?.scrollTo({ y: 0, animated: false });
       delay.current = setTimeout(unlock, 350);
     } else {
-      if (
-        previous?.page === "design" &&
-        saved.page === "design" &&
-        saved.looks !== previous.looks
-      )
-        scroll.current?.scrollTo({
-          y: Math.max(0, panelY.current + studioY.current - 12),
-          animated: false,
-        });
       unlock();
     }
     if (answered) feedback(earned(saved, saved.station), false);
@@ -317,6 +342,8 @@ export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
         <Line>جارٍ تجهيز البوتيك</Line>
       ) : (
         <View
+          ref={panel}
+          collapsable={false}
           onLayout={(e) => {
             panelY.current = e.nativeEvent.layout.y;
           }}
@@ -326,16 +353,16 @@ export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
           {props.state.page === "welcome" ? (
             <Opening {...props} />
           ) : props.state.page === "design" ? (
-            <Atelier
-              {...props}
-              locate={(y) => {
-                studioY.current = y;
-              }}
-            />
+            <Atelier {...props} reveal={reveal} />
           ) : props.state.page === "closet" ? (
             <Closet {...props} />
           ) : props.state.page === "station" ? (
-            <Visit {...props} />
+            <Visit
+              {...props}
+              reveal={reveal}
+              hidden={hidden}
+              toggle={() => hideHelp(!hidden)}
+            />
           ) : (
             <Receipt {...props} />
           )}

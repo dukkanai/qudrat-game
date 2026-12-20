@@ -1,3 +1,4 @@
+import { writtenStep } from "./reading";
 import React from "react";
 import {
   act,
@@ -107,8 +108,8 @@ async function question(correct: boolean) {
     correct ? q.answer : wrong,
   );
   if (!correct) {
-    expect(screen.getByText(q.explanations[wrong])).toBeTruthy();
-    expect(screen.getByText(strategy(q).worked)).toBeTruthy();
+    expect(screen.getByText(writtenStep(q.explanations[wrong]))).toBeTruthy();
+    expect(screen.getByText(writtenStep(strategy(q).worked))).toBeTruthy();
   }
 }
 

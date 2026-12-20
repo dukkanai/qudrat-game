@@ -1,5 +1,5 @@
 import { GamePressable } from "../TapGuard";
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { View, useWindowDimensions } from "react-native";
 import { Button, Line, colors as c, styles as s } from "../ui";
 import { digits as d } from "../reading";
@@ -59,12 +59,12 @@ function Tool({
   label,
   press,
   chosen = false,
-  color,
+  variant,
 }: {
   label: string;
   press: () => void;
   chosen?: boolean;
-  color?: string;
+  variant?: number;
 }) {
   return (
     <GamePressable
@@ -83,16 +83,52 @@ function Tool({
         borderColor: plum,
       })}
     >
-      {color && (
+      {variant !== undefined && (
         <View
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
           style={{
-            backgroundColor: color,
-            height: 12,
+            backgroundColor: variants[variant].color,
+            height: 17,
             borderRadius: 5,
             borderColor: "#9B8791",
             borderWidth: 1,
+            flexDirection: "row",
+            justifyContent: "space-evenly",
+            alignItems: "center",
           }}
-        />
+        >
+          {(variant === 12 || variant % 4 >= 2) &&
+            [0, 1, 2, 3].map((i) => (
+              <View
+                key={i}
+                style={
+                  variant === 12
+                    ? {
+                        width: 8,
+                        height: 8,
+                        transform: [{ rotate: "45deg" }],
+                        borderWidth: 2,
+                        borderColor: "#FFDB83",
+                      }
+                    : variant % 4 === 3
+                      ? {
+                          width: 5,
+                          height: 5,
+                          borderRadius: 3,
+                          backgroundColor:
+                            variant === 3 ? "#935639" : "#FFF5DF",
+                        }
+                      : {
+                          width: 3,
+                          height: 15,
+                          backgroundColor: "#FFF5DF",
+                          opacity: 0.6,
+                        }
+                }
+              />
+            ))}
+        </View>
       )}
       <Line size={16} color={chosen ? "white" : plum} bold>
         {label}
@@ -214,7 +250,7 @@ function Rack({ state: b, send, busy }: Controls) {
                 key={color}
                 label={v.name}
                 chosen={item.variant === color}
-                color={v.color}
+                variant={color}
                 press={() => send({ color })}
               />
             ))}
@@ -311,7 +347,9 @@ export function Closet({ state: b, send, busy }: Controls) {
   );
 }
 
-export function Atelier(props: Controls & { locate: (y: number) => void }) {
+export function Atelier(
+  props: Controls & { reveal: (target: View | null) => void },
+) {
   const { state: b, send, busy } = props;
   const o = brief(b),
     look = b.looks[b.active];
@@ -320,6 +358,13 @@ export function Atelier(props: Controls & { locate: (y: number) => void }) {
   const picked = selected(b);
   const full = look.length === o.slots[b.active].length;
   const [details, expand] = useState(true);
+  const studio = useRef<View>(null);
+  const summary = useRef<View>(null);
+  const previous = useRef(b.looks);
+  useLayoutEffect(() => {
+    if (previous.current !== b.looks) props.reveal(studio.current);
+    previous.current = b.looks;
+  }, [b.looks, props.reveal]);
   return (
     <>
       <View style={[s.hero, { backgroundColor: plum, padding: 16, gap: 8 }]}>
@@ -382,7 +427,7 @@ export function Atelier(props: Controls & { locate: (y: number) => void }) {
           ))}
         </View>
       )}
-      <View onLayout={(e) => props.locate(e.nativeEvent.layout.y)}>
+      <View ref={studio} collapsable={false}>
         <Studio
           pieces={look}
           angle={b.angle}
@@ -399,9 +444,21 @@ export function Atelier(props: Controls & { locate: (y: number) => void }) {
               money(o.budget)}
           </Line>
         )}
+        {test.total > o.budget && (
+          <Line size={16} color={c.wrong} bold>
+            {"فوق الميزانية بـ" + money(test.total - o.budget)}
+          </Line>
+        )}
+        {b.station === 3 && test.ok && (
+          <Button
+            label="راجعي الطلبية"
+            disabled={busy}
+            press={() => props.reveal(summary.current)}
+          />
+        )}
       </View>
       <Rack key={b.active + "-" + b.slot} {...props} />
-      <View style={s.card}>
+      <View style={s.card} ref={summary} collapsable={false}>
         <Line title>اختياراتك</Line>
         {look.length > 0 && <Summary look={look} />}
         {!full && (

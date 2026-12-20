@@ -10,7 +10,7 @@ const sources = {
 export type Effect = keyof typeof sources;
 
 let generation = 0;
-let player: AudioPlayer | undefined;
+let player: Pick<AudioPlayer, "pause" | "remove"> | undefined;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 let warned = false;
 
@@ -72,9 +72,22 @@ export function playEffect(name: Effect): void {
         AccessibilityInfo.isScreenReaderEnabled().catch(() => true),
       ]);
       if (generation !== ticket) return;
-      player = audio.createAudioPlayer(sources[name]());
-      player.volume = reader ? 0.18 : 0.55;
-      player.play();
+      const source = sources[name]();
+      const volume = reader ? 0.18 : 0.55;
+      if (Platform.OS === "web") {
+        // Expo's web player discards the promise. Handle interrupted playback
+        // and uncached files offline just like a failed native audio setup.
+        const { Asset }: typeof import("expo-asset") = require("expo-asset");
+        const clip = new Audio(Asset.fromModule(source).uri);
+        player = clip;
+        clip.volume = volume;
+        await clip.play();
+      } else {
+        const clip = audio.createAudioPlayer(source);
+        player = clip;
+        clip.volume = volume;
+        clip.play();
+      }
     })
     .catch(() => {
       if (generation === ticket) {

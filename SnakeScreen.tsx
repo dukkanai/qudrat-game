@@ -10,6 +10,7 @@ import { State } from "./engine";
 import {
   Button,
   colors as c,
+  TeachingLine,
   Figure,
   Line,
   ReducedMotion,
@@ -120,9 +121,9 @@ function Card({
           <Line color={c.wrong} bold>
             {"اختيارك " + letters[i] + "، " + q.choices[i]}
           </Line>
-          <Line>{q.explanations[i]}</Line>
+          <TeachingLine>{q.explanations[i]}</TeachingLine>
           <Line title>خطوات الحل</Line>
-          <Line>{strategy(q).worked}</Line>
+          <TeachingLine>{strategy(q).worked}</TeachingLine>
           <Line color={c.sea} bold>
             {"الصواب " + letters[q.answer] + "، " + q.choices[q.answer]}
           </Line>
@@ -152,6 +153,10 @@ export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
   const alive = useRef(false);
   const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const excluded = solo.game && !solo.game.done ? solo.game.ids : [];
+  useEffect(() => {
+    // Both the return button and Android back replace the board with the card.
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [rules]);
   useEffect(() => {
     alive.current = true;
     void commit();
@@ -305,10 +310,7 @@ export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
                     <Button
                       label="اللوحة وطريقة اللعب"
                       disabled={busy}
-                      press={() => {
-                        show(true);
-                        scroll.current?.scrollTo({ y: 0, animated: false });
-                      }}
+                      press={() => show(true)}
                     />
                   ) : state.phase === "won" ? (
                     <>

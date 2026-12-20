@@ -1,3 +1,4 @@
+import { writtenStep } from "./reading";
 import React from "react";
 import {
   act,
@@ -175,15 +176,16 @@ test.each([true, false])(
       expect(screen.queryByText(current(saved).prompt)).toBeNull();
     } else {
       expect(screen.getByText("انتهت الجولة")).toBeTruthy();
-      expect(screen.getByText(q.explanations[first])).toBeTruthy();
-      expect(screen.getByText(strategy(q).worked)).toBeTruthy();
+      expect(screen.getByText(writtenStep(q.explanations[first]))).toBeTruthy();
+      expect(screen.getByText(writtenStep(strategy(q).worked))).toBeTruthy();
     }
     await screen.unmountAsync();
     await renderAsync(<App />);
     await tap(hit ? "متابعة جولة المئة" : "نتيجة جولة المئة");
     await tick();
     expect(screen.getByText(current(saved).prompt)).toBeTruthy();
-    if (!hit) expect(screen.getByText(q.explanations[first])).toBeTruthy();
+    if (!hit)
+      expect(screen.getByText(writtenStep(q.explanations[first]))).toBeTruthy();
     expect(await read()).toEqual(saved);
     expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
     expect(playEffect).toHaveBeenCalledTimes(1);
@@ -215,11 +217,11 @@ test("تحدّي الأخطاء مغلق ثم يقدّم خطأ الجولة أ�
   expect(review.game!.mode).toBe("mistakes");
   expect(new Set(review.game!.ids).size).toBe(15);
   expect(current(review).id).toBe(q.id);
-  expect(screen.queryByText(q.explanations[q.answer])).toBeNull();
+  expect(screen.queryByText(writtenStep(q.explanations[q.answer]))).toBeNull();
   const wrong = (q.answer + 2) % 4;
   await pressOption(wrong);
   expect((await read()).errors).toContainEqual({ id: q.id, choice: wrong });
-  expect(screen.getByText(q.explanations[wrong])).toBeTruthy();
+  expect(screen.getByText(writtenStep(q.explanations[wrong]))).toBeTruthy();
   await tick();
   await tap("أعد تحدّي أخطائي");
   for (let i = 0; i < 15; i++) {
@@ -232,7 +234,7 @@ test("تحدّي الأخطاء مغلق ثم يقدّم خطأ الجولة أ�
   expect((await read()).game!.score).toBe(100);
   await screen.unmountAsync();
   await renderAsync(<App />);
-  expect(screen.getByText("اجمع ٨ نقاط لتتجاوز رقمك")).toBeTruthy();
+  expect(screen.getByText("هدفك التالي ٨ نقاط")).toBeTruthy();
   expect(screen.getByText("أفضل نتيجة في تحدّي أخطائي ١٠٠ من ١٠٠")).toBeTruthy();
   await tap("ابدأ جولة المئة");
   expect((await read()).game!.recordAtStart).toBe(4);
@@ -240,7 +242,7 @@ test("تحدّي الأخطاء مغلق ثم يقدّم خطأ الجولة أ�
 test("إعادة محاولة الحفظ تحتفظ بالإجابة", async () => {
   await renderAsync(<App />);
   await tap("العب على مهارة");
-  await tap("النسبة المئوية");
+  await tap("ابدأ تدريب النسبة المئوية");
   const q = current(await read());
   jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error("failure"));
   await act(async () => {
@@ -273,14 +275,16 @@ test.each(
   expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toBe(
     speak([q.prompt, q.format?.alt].filter(Boolean).join(" ")),
   );
-  expect(screen.queryByText(strategy(q).worked)).toBeNull();
+  expect(screen.queryByText(writtenStep(strategy(q).worked))).toBeNull();
   const beforeHint = await read();
   await tap("اشرح لي");
   for (const step of strategy(q).hint.split("\n"))
-    expect(screen.getByText(step)).toBeTruthy();
+    expect(screen.getByText(writtenStep(step)).props.accessibilityLabel).toBe(
+      speak(step),
+    );
   expect(screen.getByText("دورك الآن")).toBeTruthy();
-  expect(screen.queryByText(q.explanations[wrong])).toBeNull();
-  expect(screen.queryByText(strategy(q).worked)).toBeNull();
+  expect(screen.queryByText(writtenStep(q.explanations[wrong]))).toBeNull();
+  expect(screen.queryByText(writtenStep(strategy(q).worked))).toBeNull();
   expect(await read()).toEqual({
     ...beforeHint,
     game: { ...beforeHint.game, assisted: true },
@@ -288,8 +292,8 @@ test.each(
   arabic();
   await pressOption(wrong);
   expect(screen.getByText("انتهت الجولة")).toBeTruthy();
-  expect(screen.getByText(q.explanations[wrong])).toBeTruthy();
-  expect(screen.getByText(strategy(q).worked)).toBeTruthy();
+  expect(screen.getByText(writtenStep(q.explanations[wrong]))).toBeTruthy();
+  expect(screen.getByText(writtenStep(strategy(q).worked))).toBeTruthy();
   expect((await read()).game!.done).toBe(true);
   arabic();
 });
@@ -344,7 +348,7 @@ test("كتم المؤثرات محفوظ ولا يمنع الفوز في خمس�
   expect(screen.getByText("تشغيل المؤثرات")).toBeTruthy();
   await tap("ألعاب");
   await tap("العب على مهارة");
-  await tap("النسبة المئوية");
+  await tap("ابدأ تدريب النسبة المئوية");
   for (let i = 0; i < 5; i++) {
     const q = current(await read());
     await pressOption(q.answer);
@@ -375,7 +379,7 @@ test("قارئ الشاشة يقرأ السؤال وحده وتعمل المؤث
   expect(screen.getAllByRole("header")[0].props.accessibilityLabel).toBe(
     speak([next.prompt, next.format?.alt].filter(Boolean).join(" ")),
   );
-  expect(screen.getByText("لقد ربحت ٤ نقاط")).toBeTruthy();
+  expect(screen.getByText("رصيدك ٤ من ١٠٠")).toBeTruthy();
   expect(screen.getByText(next.prompt)).toBeTruthy();
   await pressOption((next.answer + 1) % 4);
   await tick();
@@ -406,7 +410,7 @@ test("تبدّل المشهد وإخفاء الخطوات وكسر الرقم ع
   await tap("اشرح لي");
   await tap("العودة للسؤال");
   expect(screen.queryByText("دورك الآن")).toBeNull();
-  await tap("اشرح لي");
+  await tap("عرض الشرح مجددًا");
   await pressOption(q.answer);
   await tick();
   expect(screen.queryByText("دورك الآن")).toBeNull();
@@ -417,7 +421,7 @@ test("تبدّل المشهد وإخفاء الخطوات وكسر الرقم ع
   await tick();
   await screen.unmountAsync();
   await renderAsync(<App />);
-  expect(screen.getByText("اجمع ٨ نقاط لتتجاوز رقمك")).toBeTruthy();
+  expect(screen.getByText("هدفك التالي ٨ نقاط")).toBeTruthy();
   await tap("ابدأ جولة المئة");
   expect(scene()).toBe(firstScene + 1);
   for (let i = 0; i < 2; i++) {
@@ -469,6 +473,7 @@ test.each([true, false])(
     await screen.unmountAsync();
     await renderAsync(<App />);
     await tap("متابعة جولة المئة");
+    expect(screen.getByText("عرض الشرح مجددًا")).toBeTruthy();
     expect(screen.queryByText("دورك الآن")).toBeNull();
     await pressOption(current(seed).answer);
     await tick();
@@ -532,7 +537,7 @@ test("الرقم السابق ظاهر منفصلًا ولا تتغير المح
   await screen.unmountAsync();
   await renderAsync(<App />);
   expect(screen.getByText(/رقم سابق مشترك ٥٤/)).toBeTruthy();
-  expect(screen.getByText("اجمع ٨ نقاط لتتجاوز رقمك")).toBeTruthy();
+  expect(screen.getByText("هدفك التالي ٨ نقاط")).toBeTruthy();
 });
 
 test("تزامن طلب الشرح والإجابة لا يكشف الخطوات قبل حفظ المساعدة", async () => {
@@ -573,7 +578,7 @@ test("تزامن طلب الشرح والإجابة لا يكشف الخطوات
 test("اختيار مهارة فرعية من الدرس الأول ثم مراجعة الخطأ في جولة المئة", async () => {
   await renderAsync(<App />);
   await tap("العب على مهارة");
-  await tap("اختر مهارة من الدرس ١");
+  await tap("اختر مهارة للسؤال الأول من الدرس ١");
   await tap("القيمة المنزلية");
   const s = await read();
   expect(current(s).id).toBe("01-01");
@@ -616,7 +621,9 @@ test.each([30, 420, 600, 688])(
     await tap("العب على مهارة");
     const focus =
       count === 688 ? bank[688] : bank.find((q) => q.id === "03-16")!;
-    await tap("اختر مهارة من الدرس " + (count === 688 ? "٣٤" : "٣"));
+    await tap(
+      "اختر مهارة للسؤال الأول من الدرس " + (count === 688 ? "٣٤" : "٣"),
+    );
     await tap(focus.skill!);
     await tap("إنهاء اللعب والبدء من جديد");
     const fresh = current(await read());
@@ -734,4 +741,26 @@ test("يظهر اسم تحدّي أخطائي عند الاستئناف أو ا�
   await tap("متابعة تحدّي أخطائي");
   expect(screen.getByText(current(progress).prompt)).toBeTruthy();
   expect(await read()).toEqual(progress);
+});
+
+test("تكرار لمسة الشرح بعد التمرير لا يخرج من الجولة أو يعتمد إجابة", async () => {
+  const { q } = await round();
+  const touch = (element: ReturnType<typeof screen.getByText>, pageY: number) =>
+    act(async () => {
+      fireEvent.press(element, { nativeEvent: { pageX: 211, pageY } });
+    });
+  await touch(screen.getByText("اشرح لي"), 443);
+  const assisted = await read();
+  await tick(530);
+  await touch(screen.getByText("الرئيسية"), 443);
+  expect(screen.getByText("طريقة الحل")).toBeTruthy();
+  await touch(screen.getByText("العودة للسؤال"), 355);
+  expect(screen.getByText("عرض الشرح مجددًا")).toBeTruthy();
+  const choices = screen.getAllByRole("button");
+  await tick(535);
+  await touch(choices[(q.answer + 1) % 4], 358);
+  expect(await read()).toEqual(assisted);
+  await tick(120);
+  await touch(choices[q.answer], 355);
+  expect((await read()).game?.score).toBe(4);
 });

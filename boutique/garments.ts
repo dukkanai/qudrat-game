@@ -71,18 +71,28 @@ export function garment(id: number, variant: number, outerLayer = false): Mesh {
     }
     add(woven);
     if (variant % 4 === 3) {
-      const [y, rx, rz, x = 0, z = 0] = rings[Math.floor(rings.length / 2)];
-      for (let i = 0; i < 8; i++) {
-        const a = (i * PI) / 4;
-        const bead = slot === "bag" ? 0.92 : slot === "shoes" ? 0.77 : 0.55;
-        const f =
-          1 +
-          folds * 2 * (1 - Math.floor(rings.length / 2) / (rings.length - 1));
-        gem(
-          [x + rx * f * sin(a), y, z + rz * f * cos(a)],
-          [bead, bead, bead],
-          variant === 3 ? "#935639" : edge,
-        );
+      const middle = Math.floor(rings.length / 2);
+      const rows =
+        slot === "abaya" && rings.length === 8 ? [1, 2, 3, 4, 5] : [middle];
+      for (const row of rows) {
+        const [y, rx, rz, x = 0, z = 0] = rings[row];
+        for (let i = 0; i < 8; i++) {
+          const a = (i * PI) / 4;
+          const bead =
+            rows.length > 1
+              ? 1.05
+              : slot === "bag"
+                ? 0.92
+                : slot === "shoes"
+                  ? 0.77
+                  : 0.55;
+          const f = 1 + folds * 2 * (1 - row / (rings.length - 1));
+          gem(
+            [x + rx * f * sin(a), y, z + rz * f * cos(a)],
+            [bead, bead, bead],
+            variant === 3 ? "#935639" : edge,
+          );
+        }
       }
     }
   }

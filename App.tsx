@@ -67,6 +67,7 @@ function Solo() {
       : "جولة المئة";
   const showingSuccess = transition && !g?.done;
   useEffect(() => {
+    if (page === "skills" && pendingLesson.current !== undefined) return;
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [page, state?.session, g?.index, g?.done, error]);
   useEffect(() => {
@@ -86,7 +87,7 @@ function Solo() {
       if (lock.current) return true;
       if (page === "home") return false;
       if (page === "clear") go("settings");
-      else if (page === "play" && help) showHelp(false);
+      else if (page === "play" && help) closeHelp();
       else if (page === "replace") go("play");
       else home();
       return true;
@@ -170,11 +171,21 @@ function Solo() {
     const value = submit(state, choice, id);
     if (value !== state) void persist(value, "answer");
   }
+  function openSkills() {
+    if (lock.current) return;
+    pendingLesson.current = g?.lesson ?? expanded;
+    go("skills");
+  }
+  function closeHelp() {
+    showHelp(false);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }
   function toggleHelp() {
     if (lock.current || !state || state !== latest.current || !g || g.done)
       return;
-    if (help || g.assisted) {
-      showHelp(!help);
+    if (help) return closeHelp();
+    if (g.assisted) {
+      showHelp(true);
       return;
     }
     // Never reveal steps until assistance is durable, including after a retry.
@@ -212,6 +223,7 @@ function Solo() {
         select={(next) => {
           if (lock.current) return;
           if (next === tab) scroll.current?.scrollTo({ y: 0, animated: false });
+          else if (next === "skills") openSkills();
           else go(next);
         }}
       />
@@ -296,11 +308,7 @@ function Solo() {
                 <Line title size={23}>
                   اختر تحدّيك
                 </Line>
-                <Button
-                  primary
-                  label="العب على مهارة"
-                  press={() => go("skills")}
-                />
+                <Button primary label="العب على مهارة" press={openSkills} />
                 <Button
                   label={
                     active && g.mode === "mistakes"
@@ -319,7 +327,7 @@ function Solo() {
                 )}
                 <Line size={16} color={c.muted}>
                   {state.errors.length
-                    ? "١٥ سؤالًا من أخطائك وأسئلة أخرى. أول خطأ ينهي التحدّي."
+                    ? "١٥ سؤالًا من أخطائك وأسئلة أخرى، من السهل إلى الصعب. أول خطأ ينهي التحدّي."
                     : "يُفتح بعد أول خطأ."}
                 </Line>
                 <Button primary label="خيط الريح" press={() => go("kite")} />
@@ -413,6 +421,13 @@ function Solo() {
                 />
               </>
             )}
+            {page === "play" && g?.done && !!g.lesson && (
+              <Button
+                label="اختر مهارة أخرى"
+                disabled={disabled}
+                press={openSkills}
+              />
+            )}
             {page === "skills" && (
               <>
                 <Line size={26} title>
@@ -433,8 +448,7 @@ function Solo() {
                         key={l}
                         onLayout={({ nativeEvent }) => {
                           // Measure after the previous lesson has collapsed.
-                          if (expanded !== l || pendingLesson.current !== l)
-                            return;
+                          if (pendingLesson.current !== l) return;
                           pendingLesson.current = undefined;
                           scroll.current?.scrollTo({
                             y: nativeEvent.layout.y,
@@ -452,7 +466,7 @@ function Solo() {
                             d(t.correct)}
                         </Line>
                         <Button
-                          label={skills[l]}
+                          label={"ابدأ تدريب " + skills[l]}
                           primary
                           press={() => begin(l)}
                         />
@@ -460,7 +474,7 @@ function Solo() {
                           label={
                             (expanded === l
                               ? "أخفِ مهارات الدرس "
-                              : "اختر مهارة من الدرس ") + d(l)
+                              : "اختر مهارة للسؤال الأول من الدرس ") + d(l)
                           }
                           press={() => {
                             const next = expanded === l ? undefined : l;
@@ -468,6 +482,17 @@ function Solo() {
                             expand(next);
                           }}
                         />
+                        {l > 1 && g?.lesson === l && (
+                          <Button
+                            label="أول الدروس"
+                            press={() =>
+                              scroll.current?.scrollTo({
+                                y: 0,
+                                animated: false,
+                              })
+                            }
+                          />
+                        )}
                         {expanded === l && (
                           <>
                             <Line>

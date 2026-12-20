@@ -1,3 +1,4 @@
+import { writtenStep } from "./reading";
 import React from "react";
 import {
   act,
@@ -118,8 +119,10 @@ test("من أول فتحة إلى تفسير الخطأ وإعادة فتح نف
     fireEvent.press(hit);
   });
   await tick();
-  expect(screen.getByText(q.explanations[(q.answer + 1) % 4])).toBeTruthy();
-  expect(screen.getByText(strategy(q).worked)).toBeTruthy();
+  expect(
+    screen.getByText(writtenStep(q.explanations[(q.answer + 1) % 4])),
+  ).toBeTruthy();
+  expect(screen.getByText(writtenStep(strategy(q).worked))).toBeTruthy();
   expect(await readSnake()).toMatchObject({
     position: 1,
     turns: 1,

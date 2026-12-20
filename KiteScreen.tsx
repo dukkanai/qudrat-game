@@ -140,6 +140,10 @@ function Result({ k, send, disabled }: Controls) {
         <Line>{"عادي · " + record(k.best)}</Line>
         <Line>{"معزّز · " + record(k.boostedBest)}</Line>
         <Line size={16}>تُحسب الرحلة معزّزة عند كشف هبّة أو صدّ هبوط.</Line>
+        <Line size={16}>
+          أنهِ جولة أسئلة. قد تظهر بطاقة في رحلة جديدة بعد هبّتين إذا بقيت هبّة
+          هابطة.
+        </Line>
       </View>
       <Button
         primary
@@ -253,75 +257,88 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
   const i = (k?.moves.length ?? 0) - 1;
   const left = k && remaining(k);
   return (
-    <ScrollView ref={scroll} contentContainerStyle={s.body}>
-      <View style={{ gap: 10 }}>
-        <Line title size={25}>
-          خيط الريح
-        </Line>
-        {error ? (
-          <>
-            <Line color={c.wrong}>{error}</Line>
-            <Button
-              label="إعادة المحاولة"
-              disabled={busy}
-              press={() => save(pending.current)}
-            />
-          </>
-        ) : !k || !left ? (
-          <Line>جارٍ تجهيز الطائرة</Line>
-        ) : (
-          <>
-            <View
-              style={{
-                backgroundColor: c.ink,
-                borderRadius: 16,
-                padding: 12,
-                gap: 4,
-              }}
-            >
-              <Line color={c.gold} bold size={21}>
-                {(k.practice ? "تدريب · " : "") +
-                  d(k.height) +
-                  " م  ·  الراية ١٤ م"}
-              </Line>
-              <Line color="white" size={16}>
-                {"المتبقّي · صاعدة " + d(left.up) + "   هابطة " + d(left.down)}
-              </Line>
-            </View>
-            {(moving || !["question", "feedback"].includes(k.phase)) && (
-              <>
-                <KiteScene
-                  from={k.last?.from ?? 0}
-                  height={k.height}
-                  action={k.moves[i] ?? "release"}
-                  wind={k.winds[i] ?? "up"}
-                  moving={moving}
-                  reduced={reduced}
-                  onDone={landed}
-                />
-                <Line bold>{outcome(k)}</Line>
-              </>
-            )}
-            {moving ? (
-              <Line>الطائرة تتحرّك…</Line>
-            ) : k.phase === "play" ? (
-              <Decisions k={k} send={send} disabled={busy} />
-            ) : k.phase === "won" || k.phase === "lost" ? (
-              <Result k={k} send={send} disabled={busy} />
-            ) : (
-              <KiteCard solo={solo} k={k} send={send} disabled={busy} />
-            )}
-          </>
-        )}
-        <Button
-          label="الرئيسية"
-          disabled={busy}
-          press={() => {
-            if (!locked.current) exit();
-          }}
-        />
+    <>
+      <ScrollView
+        ref={scroll}
+        style={{ flex: 1 }}
+        contentContainerStyle={s.body}
+      >
+        <View style={{ gap: 10 }}>
+          <Line title size={25}>
+            خيط الريح
+          </Line>
+          {error ? (
+            <>
+              <Line color={c.wrong}>{error}</Line>
+              <Button
+                label="إعادة المحاولة"
+                disabled={busy}
+                press={() => save(pending.current)}
+              />
+            </>
+          ) : !k || !left ? (
+            <Line>جارٍ تجهيز الطائرة</Line>
+          ) : (
+            <>
+              <View
+                style={{
+                  backgroundColor: c.ink,
+                  borderRadius: 16,
+                  padding: 12,
+                  gap: 4,
+                }}
+              >
+                <Line color={c.gold} bold size={21}>
+                  {(k.practice ? "تدريب · " : "") +
+                    d(k.height) +
+                    " م  ·  الراية ١٤ م"}
+                </Line>
+                <Line color="white" size={16}>
+                  {"المتبقّي · صاعدة " + d(left.up) + "   هابطة " + d(left.down)}
+                </Line>
+              </View>
+              {(moving || !["question", "feedback"].includes(k.phase)) && (
+                <>
+                  <KiteScene
+                    from={k.last?.from ?? 0}
+                    height={k.height}
+                    action={k.moves[i] ?? "release"}
+                    wind={k.winds[i] ?? "up"}
+                    moving={moving}
+                    reduced={reduced}
+                    onDone={landed}
+                  />
+                  <Line bold>{outcome(k)}</Line>
+                </>
+              )}
+              {moving ? (
+                <Line>الطائرة تتحرّك…</Line>
+              ) : k.phase === "play" ? (
+                <Decisions k={k} send={send} disabled={busy} />
+              ) : k.phase === "won" || k.phase === "lost" ? (
+                <Result k={k} send={send} disabled={busy} />
+              ) : (
+                <KiteCard solo={solo} k={k} send={send} disabled={busy} />
+              )}
+            </>
+          )}
+          <Button
+            label="الرئيسية"
+            disabled={busy}
+            press={() => {
+              if (!locked.current) exit();
+            }}
+          />
+        </View>
+      </ScrollView>
+      {/* Keep audio reachable while the gust replaces the decision controls. */}
+      <ScrollView
+        style={{ flexGrow: 0, maxHeight: "30%" }}
+        contentContainerStyle={[s.body, { paddingVertical: 6 }]}
+        bounces={false}
+      >
         {mute}
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </>
   );
 }

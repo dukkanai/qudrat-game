@@ -1,3 +1,4 @@
+import { writtenStep } from "./reading";
 import React from "react";
 import {
   act,
@@ -182,8 +183,8 @@ test("خطأ البطاقة محفوظ مع التفسير بلا تكلفة ث�
   });
   await screen.unmountAsync();
   await open();
-  expect(screen.getByText(q.explanations[i])).toBeTruthy();
-  expect(screen.getByText(strategy(q).worked)).toBeTruthy();
+  expect(screen.getByText(writtenStep(q.explanations[i]))).toBeTruthy();
+  expect(screen.getByText(writtenStep(strategy(q).worked))).toBeTruthy();
   await tap("عودة للطيران");
   expect(await saved()).toMatchObject({
     height: 10,

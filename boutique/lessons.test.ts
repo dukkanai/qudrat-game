@@ -66,7 +66,14 @@ test("التلميح بعد اعتماد المساعدة والتصحيح بع�
   const q = ticketQuestion(ticket);
   const { hint, worked } = strategy(q);
   const wrong = (q.answer + 1) % 4;
-  const props = { ticket, disabled: false, answer: jest.fn(), help: jest.fn() };
+  const props = {
+    ticket,
+    disabled: false,
+    answer: jest.fn(),
+    help: jest.fn(),
+    hidden: false,
+    reveal: jest.fn(),
+  };
   const view = render(React.createElement(Station, props));
   fireEvent.press(view.getByText("اشرح لي"));
   expect(props.help).toHaveBeenCalledTimes(1);
@@ -74,6 +81,13 @@ test("التلميح بعد اعتماد المساعدة والتصحيح بع�
   const aided = { ...ticket, assisted: true };
   view.rerender(React.createElement(Station, { ...props, ticket: aided }));
   expect(view.getByText(hint.split("\n")[0])).toBeTruthy();
+  expect(view.getByText("العودة للسؤال")).toBeTruthy();
+  view.rerender(
+    React.createElement(Station, { ...props, ticket: aided, hidden: true }),
+  );
+  expect(view.queryByText("طريقة الحل")).toBeNull();
+  expect(view.getByText("عرض الشرح مجددًا")).toBeTruthy();
+  expect(props.reveal).toHaveBeenCalledTimes(2);
   expect(view.queryByText(worked)).toBeNull();
   expect(view.queryByText(q.explanations[wrong])).toBeNull();
   view.rerender(

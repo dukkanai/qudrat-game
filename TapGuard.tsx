@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useId, useRef } from "react";
 import { Pressable } from "react-native";
 
-type Tap = { x: number; y: number; time: number; target: string };
+type Tap = { x: number; y: number; until: number; target: string };
 const LastTap = createContext<React.RefObject<Tap | null> | null>(null);
 
 export function TapGuard({ children }: React.PropsWithChildren) {
@@ -12,11 +12,14 @@ export function TapGuard({ children }: React.PropsWithChildren) {
 // A fast second tap can land on a different control after navigation or a
 // layout change. Keep deliberate taps elsewhere and non-pointer activation live.
 const doubleTapMs = 400;
+// Revealing or dismissing a hint also scrolls the card underneath the finger.
+const hintScrollMs = 650;
 const radius = 24;
 export function GamePressable({
   onPress,
+  scrollsToHint = false,
   ...props
-}: React.ComponentProps<typeof Pressable>) {
+}: React.ComponentProps<typeof Pressable> & { scrollsToHint?: boolean }) {
   const last = useContext(LastTap);
   const id = useId();
   return (
@@ -33,11 +36,12 @@ export function GamePressable({
             if (
               previous &&
               target !== previous.target &&
-              time - previous.time < doubleTapMs &&
+              time < previous.until &&
               Math.hypot(x - previous.x, y - previous.y) <= radius
             )
               return;
-            last.current = { x, y, time, target };
+            const until = time + (scrollsToHint ? hintScrollMs : doubleTapMs);
+            last.current = { x, y, until, target };
           }
         }
         onPress?.(event);

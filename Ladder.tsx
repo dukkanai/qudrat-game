@@ -16,7 +16,7 @@ export function target(best: number) {
   const next = stops.find((n) => n > best);
   if (!next) return "بلغت بوابة ١٠٠. هل تفتحها من جديد؟";
   if (!best) return "سجّل أول رقم لك على سُلّم المئة";
-  return "اجمع " + d(next) + (next <= 10 ? " نقاط" : " نقطة") + " لتتجاوز رقمك";
+  return "هدفك التالي " + d(next) + (next <= 10 ? " نقاط" : " نقطة");
 }
 
 function Rungs({ score, best }: { score: number; best: number }) {

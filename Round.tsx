@@ -7,7 +7,15 @@ import {
 } from "react-native";
 import { current, State } from "./engine";
 import { digits as d, letters, speak } from "./reading";
-import { Button, colors as c, Figure, Line, Meter, styles as s } from "./ui";
+import {
+  Button,
+  TeachingLine,
+  colors as c,
+  Figure,
+  Line,
+  Meter,
+  styles as s,
+} from "./ui";
 import { Formula, solution } from "./Formula";
 import { strategy } from "./strategies";
 import { Route } from "./Route";
@@ -143,9 +151,9 @@ export function Round({
               {selected}
             </Line>
             <Line title>أين الخطأ؟</Line>
-            <Line>{q.explanations[choice]}</Line>
+            <TeachingLine>{q.explanations[choice]}</TeachingLine>
             <Line title>خطوات الحل</Line>
-            <Line>{teaching.worked}</Line>
+            <TeachingLine>{teaching.worked}</TeachingLine>
             <Line bold color={c.sea}>
               {solutionLabel}
             </Line>
@@ -209,8 +217,11 @@ export function Round({
         />
       ))}
       <Button
-        label={help ? "إخفاء الشرح" : "اشرح لي"}
+        label={
+          help ? "إخفاء الشرح" : g.assisted ? "عرض الشرح مجددًا" : "اشرح لي"
+        }
         disabled={disabled}
+        scrollsToHint
         press={toggleHelp}
       />
       {help && (
@@ -228,16 +239,14 @@ export function Round({
                   {i === steps.length - 1 ? "دورك الآن" : "الخطوة " + d(i)}
                 </Line>
               )}
-              <Line bold={i === 0}>{line}</Line>
+              <TeachingLine bold={i === 0}>{line}</TeachingLine>
             </View>
           ))}
           <Button
             label="العودة للسؤال"
             disabled={disabled}
-            press={() => {
-              toggleHelp();
-              scrollTo(0);
-            }}
+            scrollsToHint
+            press={toggleHelp}
           />
         </View>
       )}

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { bank } from "./engine";
-import { alternative, speak } from "./reading";
+import { alternative, speak, writtenStep } from "./reading";
 import { strategy } from "./strategies";
 import { illustrationText } from "./Scenery";
 import reviewed from "./reviewed.json";
@@ -11,7 +11,7 @@ test("شروح مستقلة ومراجعة كاملة لبطاقات المعط�
   expect(new Set(bank.map((q) => strategy(q).hint)).size).toBe(bank.length);
   expect(bank.filter((q) => illustrationText(q))).toHaveLength(13);
   expect(Object.keys(reviewed)).toEqual(bank.map((q) => q.id));
-  expect(target(54)).toBe("اجمع ٦٠ نقطة لتتجاوز رقمك");
+  expect(target(54)).toBe("هدفك التالي ٦٠ نقطة");
   expect(station(100)).toBe("بوابة ١٠٠");
   expect(target(100)).toContain("من جديد");
 });
@@ -57,3 +57,28 @@ test.each(bank)(
     ).toBe(reviewed[q.id as keyof typeof reviewed]);
   },
 );
+
+test("تقصر التهيئة المرئية دون تغيير أي عدد أو مجموعة حسابية في التلميح والتصحيح", () => {
+  expect(
+    writtenStep(
+      "للوصول إلى المطلوب، بقي أن تحسب بين قوسين ٢٦٤ ضرب ١٢٠ نهاية القوسين مقسومًا على ٣٦٠.",
+    ),
+  ).toBe("احسب (٢٦٤ ضرب ١٢٠) مقسومًا على ٣٦٠.");
+  expect(writtenStep("احسب الفرق بين قوسين.")).toBe("احسب الفرق بين قوسين.");
+  for (const q of bank) {
+    const { hint, worked } = strategy(q);
+    for (const script of [...hint.split("\n"), worked, ...q.explanations]) {
+      const shown = writtenStep(script);
+      expect(numbers(shown)).toEqual(numbers(script));
+      expect(shown).not.toContain("نهاية القوسين");
+      expect(
+        shown.replace(/\(/g, "بين قوسين ").replace(/\)/g, " نهاية القوسين"),
+      ).toBe(
+        script.replace(
+          /^للوصول إلى المطلوب، (نفّذ العملية الأخيرة بنفسك\. احسب|أتمّ الحل بحساب|بقي أن تحسب) /,
+          "احسب ",
+        ),
+      );
+    }
+  }
+});
