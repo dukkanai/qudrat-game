@@ -1,3 +1,4 @@
+import { DuneScreen } from "./dune/DuneScreen";
 import React, { useEffect, useRef, useState } from "react";
 import {
   BackHandler,
@@ -44,7 +45,15 @@ import { useSound } from "./useSound";
 import existing from "./legacySkills.json";
 const legacy: Record<string, string> = existing;
 type Page =
-  Tab | "boutique" | "kite" | "snake" | "tower" | "play" | "replace" | "clear";
+  | Tab
+  | "dune"
+  | "boutique"
+  | "kite"
+  | "snake"
+  | "tower"
+  | "play"
+  | "replace"
+  | "clear";
 type Action = "reset" | "save" | "answer" | "hint";
 type Pending = { value: State; action: Action };
 const events = { main: mainEvent, mistakes: mistakesEvent, skill: skillEvent };
@@ -174,6 +183,7 @@ function Solo() {
       page === "boutique" ||
       page === "snake" ||
       page === "kite" ||
+      page === "dune" ||
       page === "tower" ||
       (error && !resetStep)
     )
@@ -328,6 +338,15 @@ function Solo() {
     void persist(markHint(state, g.ids[g.index]), "hint");
   }
   const disabled = busy || transition;
+  if (state && page === "dune")
+    return (
+      <DuneScreen
+        muted={sound.muted !== false}
+        toggle={sound.toggle}
+        exit={home}
+        reduced={motion.reduced}
+      />
+    );
   const mute = (
     <>
       <Button
@@ -455,6 +474,7 @@ function Solo() {
                 <Line title size={23}>
                   اختر تحدّيك
                 </Line>
+                <Button primary label="طلعة الطعس" press={() => go("dune")} />
                 <TowerCard buttonRef={towerButton} open={() => go("tower")} />
                 <Button primary label="العب على مهارة" press={openSkills} />
                 <Button

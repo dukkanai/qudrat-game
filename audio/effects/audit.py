@@ -32,6 +32,11 @@ def measure(path, ms):
         raise ValueError("excessive DC offset")
     # Require zero endpoints and a linear upper bound over both 12 ms fades.
     edge = 0.012 * rate
+    if path.stem in ("dune_low", "dune_high", "dune_sand"):
+        # Continuous loops join at a zero crossing instead of fading each cycle.
+        if max(abs(samples[0]), abs(samples[-1])) > 64:
+            raise ValueError("abrupt loop seam")
+        edge = 0
     for i in range(math.ceil(edge)):
         if max(abs(samples[i]), abs(samples[-1-i])) > peak * i / edge + 0.5:
             raise ValueError(f"abrupt fade at offset {i}")
@@ -45,10 +50,15 @@ def main():
     files = {path.stem: path for path in HERE.glob("*.wav")}
     source = (HERE.parents[1] / "effects.ts").read_text(encoding="utf-8")
     entries = re.findall(r'(\w+):\s*\(\)\s*=>\s*require\(["\']\./audio/effects/(\w+)\.wav["\']\)', source)
-    if len(expected) != 66 or files.keys() != expected.keys():
-        raise SystemExit(f"unexpected inventory: {files.keys() ^ expected.keys()}")
     if sorted(entries) != sorted((name, name) for name in expected):
         raise SystemExit("effects.ts must map each asset exactly once under its own name")
+    dune = dict(dune_low=600, dune_high=600, dune_sand=725, dune_land=450)
+    motor = (HERE.parents[1] / "dune/sound.ts").read_text(encoding="utf-8")
+    if sorted(re.findall(r'require\("\.\./audio/effects/(\w+)\.wav"\)', motor)) != sorted(dune):
+        raise SystemExit("missing or unexpected dune sound")
+    expected.update(dune)
+    if len(expected) != 70 or files.keys() != expected.keys():
+        raise SystemExit(f"unexpected inventory: {files.keys() ^ expected.keys()}")
     seen = {}
     levels = {}
     for name in sorted(files):

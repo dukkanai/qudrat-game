@@ -20,7 +20,7 @@ class Gates(unittest.TestCase):
     def test_effects(self):
         for platform in ("source", "android", "ios"):
             remaining = expected_effects(platform)
-            self.assertEqual(len(remaining), 66)
+            self.assertEqual(len(remaining), 70)
             for name in list(remaining):
                 with self.assertRaises(SystemExit):
                     check_stream(name, io.BytesIO(b"changed"), remaining)

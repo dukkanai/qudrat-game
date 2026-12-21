@@ -61,6 +61,10 @@ def local_file(path):
 
 
 EFFECTS = {
+    "dune_high": "e98070c76b9ad84ab6e1107f42be5b52f9368b67e1b2cf1a764c9fd7e8108d18",
+    "dune_land": "e0fd861f0d0e09ef4ce902c192081beeb83c2f621d749e978df5c985ee127f23",
+    "dune_low": "b8c251b4227246bd93ebc4d521d525f29ff18325519945f04ef297c41bdcb028",
+    "dune_sand": "e55ec534d5524bd175159aa6e28c4b747d5df1e7845c48a86ea39dd094948fb8",
     "boutique_gain": "f5580d19abab0134807bc319b33aaefbc42376067c042224a51fc1dbe27d8e95",
     "boutique_idle0": "a0fb947d9b0aab5210ba84797f6c88e309c7ba3d861bb4f1dea5dbd5edd4742b",
     "boutique_idle1": "4fa4d2f014d97084f031b3a8fce291c81c51f17cc233dd6e9f97fa4888128079",
