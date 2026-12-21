@@ -7,7 +7,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "local.qudrat.solo",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "infoPlist": {
         "CFBundleDevelopmentRegion": "ar",
         "ITSAppUsesNonExemptEncryption": false,
