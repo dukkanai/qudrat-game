@@ -407,11 +407,12 @@ export function restore(json: string): State {
   const g = s.game;
   if (g === null) {
     check(
-      s.session === 0 &&
-        !s.best &&
-        !s.mistakesBest &&
-        !s.previousBest &&
-        Object.keys(s.history).length === 0,
+      (!shared && s.session > 0 && Object.keys(s.history).length > 0) ||
+        (s.session === 0 &&
+          !s.best &&
+          !s.mistakesBest &&
+          !s.previousBest &&
+          Object.keys(s.history).length === 0),
     );
     return s;
   }

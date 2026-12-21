@@ -21,9 +21,11 @@ import { Illustration } from "./Scenery";
 import { Diagram } from "./Diagram";
 import { digits as d, letters } from "./reading";
 import { strategy } from "./strategies";
+import { useScene } from "./soundScene";
 import { SnakeMotion } from "./SnakeMotion";
 import {
   answerSnake,
+  finish as finalCell,
   nextSnake,
   Snake,
   snakeQuestion,
@@ -135,16 +137,25 @@ function Card({
 
 type Props = {
   solo: State;
-  feedback: (hit: boolean, done: boolean) => void;
   mute: React.ReactNode;
   exit: () => void;
 };
-export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
+export function SnakeScreen({ solo, mute, exit }: Props) {
   const [state, set] = useState<Snake | null>();
   const [moving, animate] = useState(false);
   const [busy, mark] = useState(false);
   const [rules, show] = useState(false);
   const [error, fail] = useState("");
+  const cue = useScene(
+    "snake",
+    state?.phase !== "question" || rules || busy || error
+      ? null
+      : state.position <= finalCell / 3
+        ? 0
+        : state.position <= (2 * finalCell) / 3
+          ? 1
+          : 2,
+  );
   const reduced = useContext(ReducedMotion);
   const scroll = useRef<ScrollView>(null);
   const current = useRef<Snake | null | undefined>(undefined);
@@ -180,7 +191,9 @@ export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
   function finish() {
     animate(false);
     unlock();
-    if (current.current?.phase === "won") feedback(true, true);
+    const saved = current.current;
+    if (saved?.phase === "won") cue("win");
+    else if (saved?.last?.kind === "step") cue("gain");
   }
   // Lock synchronously, then publish only a durable state. Retrying never draws
   // a second card and reopening never schedules an already committed move.
@@ -226,8 +239,14 @@ export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
     const moved = next.last && next.last.kind !== "stay";
     if (moved && !reduced) animate(true);
     else delay.current = setTimeout(unlock, 400);
-    if (next.last && (next.phase !== "won" || reduced))
-      feedback(!!moved, next.phase === "won");
+    if (!next.last) cue("start");
+    else if (!moved) cue("miss");
+    else if (reduced) {
+      if (next.phase === "won") cue("win");
+      else if (next.last.kind === "ladder") cue("special");
+      else if (next.last.kind === "snake") cue("slide");
+      else cue("gain");
+    }
   }
   const answering = state?.phase === "question";
   const message = state?.last ? outcome(state) : "";
@@ -286,6 +305,10 @@ export function SnakeScreen({ solo, feedback, mute, exit }: Props) {
               position={state.position}
               move={moving ? state.last : null}
               reduced={reduced}
+              onStep={() => cue("move")}
+              onTransfer={(kind) =>
+                cue(kind === "ladder" ? "special" : "slide")
+              }
               onDone={finish}
             />
           )}

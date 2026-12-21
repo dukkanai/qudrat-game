@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { ScrollView, View, useWindowDimensions } from "react-native";
 import { State } from "./engine";
+import { useScene } from "./soundScene";
 import { KiteScene } from "./KiteScene";
 import { KiteCard } from "./KiteCard";
 import { readKite, writeKite } from "./kiteStorage";
@@ -162,11 +163,17 @@ function Result({ k, send, disabled }: Controls) {
 
 type Props = {
   solo: State;
-  feedback: (hit: boolean, done: boolean) => void;
   mute: React.ReactNode;
   exit: () => void;
 };
-export function KiteScreen({ solo, feedback, mute, exit }: Props) {
+// Tension depends only on visible progress, never on an unrevealed gust.
+function tension(k: Kite) {
+  if (k.height >= 10 || k.moves.length === k.winds.length - 1) return 2;
+  if (k.height >= 5 || k.moves.length >= 2) return 1;
+  return 0;
+}
+
+export function KiteScreen({ solo, mute, exit }: Props) {
   const reduced = useContext(ReducedMotion);
   const scroll = useRef<ScrollView>(null);
   const [k, set] = useState<Kite>();
@@ -175,6 +182,10 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
   const [busy, mark] = useState(false);
   const [moving, animate] = useState(false);
   const [error, fail] = useState("");
+  const cue = useScene(
+    "kite",
+    k?.phase === "play" && !busy && !error ? tension(k) : null,
+  );
   const pending = useRef<{ next: Kite; action: KiteAction } | undefined>(
     undefined,
   );
@@ -195,7 +206,8 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
   function landed() {
     animate(false);
     const phase = latest.current?.phase;
-    if (phase === "won" || phase === "lost") feedback(phase === "won", true);
+    if (phase === "won") cue("win");
+    if (phase === "lost") cue("loss");
     if (reduced) timer.current = setTimeout(unlock, 400);
     else unlock();
   }
@@ -237,6 +249,12 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
       scroll.current?.scrollTo({ y: 0, animated: false });
     // Only animate committed moves. Cold starts always display the final position.
     if (action === "release" || action === "tighten") {
+      if (!reduced || (saved.phase !== "won" && saved.phase !== "lost")) {
+        if (action === "tighten") cue("move");
+        else if (saved.last?.protected) cue("special");
+        else if (saved.height > (saved.last?.from ?? 0)) cue("slide");
+        else cue("miss");
+      }
       if (reduced) landed();
       else animate(true);
       return;
@@ -247,7 +265,9 @@ export function KiteScreen({ solo, feedback, mute, exit }: Props) {
     }
     timer.current = setTimeout(unlock, 350);
     if (saved.phase === "feedback")
-      feedback(saved.choice === kiteQuestion(saved)?.answer, false);
+      cue(saved.choice === kiteQuestion(saved)?.answer ? "gain" : "miss");
+    else if (action === "peek" || action === "toggle") cue("special");
+    else if (saved.phase === "play") cue("start");
   }
   function send(action: KiteAction) {
     if (!k || k !== latest.current || locked.current || pending.current) return;

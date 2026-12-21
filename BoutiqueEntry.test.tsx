@@ -97,6 +97,7 @@ async function question(correct: boolean) {
     });
   const one = option(correct ? q.answer : wrong),
     two = option(correct ? wrong : q.answer);
+  jest.mocked(playEffect).mockClear();
   fireEvent(one, "focus");
   expect((await readBoutique()).lessons!.tickets[b.station].choice).toBeNull();
   await act(async () => {
@@ -107,6 +108,10 @@ async function question(correct: boolean) {
   expect((await readBoutique()).lessons!.tickets[b.station].choice).toBe(
     correct ? q.answer : wrong,
   );
+  expect(playEffect).toHaveBeenCalledTimes(1);
+  expect(playEffect).toHaveBeenCalledWith(
+    correct ? "boutique_gain" : "boutique_miss",
+  );
   if (!correct) {
     expect(screen.getByText(writtenStep(q.explanations[wrong]))).toBeTruthy();
     expect(screen.getByText(writtenStep(strategy(q).worked))).toBeTruthy();
@@ -114,10 +119,11 @@ async function question(correct: boolean) {
 }
 
 test("من ألعاب إلى التسليم مجانًا بعد ثلاثة أخطاء واستئناف الخزانة والدوران", async () => {
-  const active = start(initial());
+  const active = start(initial(), 18);
   await write(active);
   await enter();
   await tap("استلمي أول طلبية");
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_start");
   const startState = await readBoutique();
   expect(stock(startState)).toBe(40);
   expect(
@@ -135,13 +141,18 @@ test("من ألعاب إلى التسليم مجانًا بعد ثلاثة أخ�
     await tap(item.name);
   }
   await tap("↻");
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_move");
   expect((await readBoutique()).angle).toBe(45);
   await tap("حفظ الطقم");
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_special");
   await reopen();
   await tap("استخدمي الطقم ١");
   await tap("تسليم الطلبية");
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_win");
   expect(screen.getByText("تم تسليم الطلبية!")).toBeTruthy();
+  jest.mocked(playEffect).mockClear();
   await reopen();
+  expect(playEffect).not.toHaveBeenCalled();
   expect((await readBoutique()).page).toBe("receipt");
   await tap("استلمي الطلبية التالية");
   expect(stock(await readBoutique())).toBe(42);
@@ -180,6 +191,9 @@ test("حفظ أثر المساعدة والمزايا بعد انقطاع ورف
   await question(true);
   await reopen();
   await tap("خصم ١٠٪");
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_special");
+  await tick(9000);
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_idle2");
   await tap(/^المحطة /);
   await tap("اشرح لي");
   await tap("إخفاء الشرح");
@@ -192,17 +206,21 @@ test("حفظ أثر المساعدة والمزايا بعد انقطاع ورف
   expect(b).toMatchObject({ station: 3, benefit: "discount", extra: 0 });
   expect(stock(b)).toBe(49);
   expect(await AsyncStorage.getItem(key)).toBeNull();
-  expect(playEffect).toHaveBeenCalledWith("correct");
+  expect(playEffect).toHaveBeenCalledWith("boutique_gain");
 }, 30000);
 
 test("تعثر الكتابة يحتفظ بالقرار وبالمخزون حتى إعادة الحفظ والمسح المؤكد", async () => {
   await enter();
   await tap("استلمي أول طلبية");
   const before = await readBoutique();
+  jest.mocked(playEffect).mockClear();
   jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error());
   await tap(catalog[0].name);
   expect(await readBoutique()).toEqual(before);
+  expect(playEffect).not.toHaveBeenCalled();
   await tap("إعادة المحاولة");
+  expect(playEffect).toHaveBeenCalledTimes(1);
+  expect(playEffect).toHaveBeenCalledWith("boutique_move");
   expect((await readBoutique()).looks[0][0].id).toBe(0);
   await tap("الرئيسية");
   await tap("إعدادات");
@@ -210,4 +228,30 @@ test("تعثر الكتابة يحتفظ بالقرار وبالمخزون حت�
   expect(await AsyncStorage.getItem(boutiqueKey)).not.toBeNull();
   await tap("تأكيد حذف التقدّم");
   expect(await AsyncStorage.getItem(boutiqueKey)).toBeNull();
+}, 15000);
+
+test("حفيف التنسيق يتوقف عند السؤال والكتم والخروج", async () => {
+  await enter();
+  await tap("استلمي أول طلبية");
+  await tick(9000);
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_idle0");
+  await tap(/^المحطة /);
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_slide");
+  jest.mocked(playEffect).mockClear();
+  await tick(25000);
+  expect(playEffect).not.toHaveBeenCalled();
+  await question(true);
+  await tap("العودة للتنسيق");
+  await tick(9000);
+  expect(playEffect).toHaveBeenLastCalledWith("boutique_idle1");
+  await tap("كتم المؤثرات");
+  jest.mocked(playEffect).mockClear();
+  await tap("↻");
+  await tick(25000);
+  expect((await readBoutique()).angle).toBe(45);
+  expect(playEffect).not.toHaveBeenCalled();
+  await tap("تشغيل المؤثرات");
+  await tap("الرئيسية");
+  await tick(25000);
+  expect(playEffect).not.toHaveBeenCalled();
 }, 15000);

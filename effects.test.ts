@@ -17,10 +17,11 @@ jest.mock("expo-audio", () => ({
   createAudioPlayer: jest.fn(),
   setAudioModeAsync: jest.fn(),
 }));
-jest.mock("./audio/effects/correct.wav", () => 101);
-jest.mock("./audio/effects/wrong.wav", () => 102);
-jest.mock("./audio/effects/win.wav", () => 103);
-jest.mock("./audio/effects/loss.wav", () => 104);
+jest.mock("./audio/effects/main_gain.wav", () => 101);
+jest.mock("./audio/effects/main_idle0.wav", () => 105);
+jest.mock("./audio/effects/kite_miss.wav", () => 102);
+jest.mock("./audio/effects/tower_win.wav", () => 103);
+jest.mock("./audio/effects/main_loss.wav", () => 104);
 
 const player = {
   volume: 1,
@@ -46,10 +47,10 @@ afterEach(() => {
 });
 
 test.each([
-  ["correct", 101],
-  ["wrong", 102],
-  ["win", 103],
-  ["loss", 104],
+  ["main_gain", 101],
+  ["kite_miss", 102],
+  ["tower_win", 103],
+  ["main_loss", 104],
 ] as const)("تشغيل أثر محلي واحد ثم تحريره %s", async (name, id) => {
   playEffect(name);
   await jest.advanceTimersByTimeAsync(1);
@@ -60,15 +61,15 @@ test.each([
     shouldPlayInBackground: false,
   });
   expect(createAudioPlayer).toHaveBeenCalledWith(id);
-  expect(player.volume).toBe(0.55);
+  expect(player.volume).toBe(0.48);
   expect(player.play).toHaveBeenCalledTimes(1);
-  await jest.advanceTimersByTimeAsync(1300);
+  await jest.advanceTimersByTimeAsync(2000);
   expect(player.remove).toHaveBeenCalledTimes(1);
 });
 test("لا يتراكب صوتان والكتم يحرر المشغل فورًا", async () => {
-  playEffect("wrong");
+  playEffect("kite_miss");
   await jest.advanceTimersByTimeAsync(1);
-  playEffect("loss");
+  playEffect("main_loss");
   expect(player.pause).toHaveBeenCalledTimes(1);
   await jest.advanceTimersByTimeAsync(1);
   stopEffects();
@@ -82,7 +83,7 @@ test("لا يعود الصوت بعد الكتم عند تأخر التهيئة"
       resolve = r;
     }),
   );
-  playEffect("correct");
+  playEffect("main_gain");
   await jest.advanceTimersByTimeAsync(1);
   stopEffects();
   resolve();
@@ -94,16 +95,16 @@ test("تعطل التشغيل لا يمنع المحاولة التالية", as
   player.play.mockImplementationOnce(() => {
     throw Error();
   });
-  expect(playEffect("correct")).toBeUndefined();
+  expect(playEffect("main_gain")).toBeUndefined();
   await jest.advanceTimersByTimeAsync(1);
   expect(player.remove).toHaveBeenCalledTimes(1);
-  playEffect("win");
+  playEffect("tower_win");
   await jest.advanceTimersByTimeAsync(1);
   expect(player.play).toHaveBeenCalledTimes(2);
 });
 test("أندرويد يمزج المؤثرات دون طلب إيقاف نطق القارئ", async () => {
   jest.replaceProperty(Platform, "OS", "android");
-  playEffect("correct");
+  playEffect("main_gain");
   await jest.advanceTimersByTimeAsync(1);
   expect(setAudioModeAsync).toHaveBeenCalledWith(
     expect.objectContaining({ interruptionMode: "mixWithOthers" }),
@@ -116,10 +117,10 @@ test("المؤثر أخفض مع قارئ الشاشة وعند تعذر معر�
     .mocked(AccessibilityInfo.isScreenReaderEnabled)
     .mockResolvedValueOnce(true)
     .mockRejectedValueOnce(Error());
-  for (const name of ["correct", "win"] as const) {
+  for (const name of ["main_gain", "tower_win"] as const) {
     playEffect(name);
     await jest.advanceTimersByTimeAsync(1);
-    expect(player.volume).toBe(0.18);
+    expect(player.volume).toBe(0.15);
   }
   expect(player.play).toHaveBeenCalledTimes(2);
 });
@@ -130,12 +131,12 @@ test("رفض أندرويد تغيير المسار بعد ضبط المزج ل�
   jest
     .mocked(setAudioModeAsync)
     .mockRejectedValueOnce(Error("Permission Denial: MODIFY_AUDIO_SETTINGS"));
-  playEffect("correct");
+  playEffect("main_gain");
   await jest.advanceTimersByTimeAsync(1);
   expect(setAudioModeAsync).toHaveBeenCalledWith(
     expect.objectContaining({ interruptionMode: "mixWithOthers" }),
   );
-  expect(player.volume).toBe(0.18);
+  expect(player.volume).toBe(0.15);
   expect(player.play).toHaveBeenCalledTimes(1);
 });
 test("إذا تعذر المزج أصلًا لا ينتزع المشغل تركيز الصوت", async () => {
@@ -144,11 +145,11 @@ test("إذا تعذر المزج أصلًا لا ينتزع المشغل ترك�
   jest
     .mocked(setAudioModeAsync)
     .mockRejectedValueOnce(Error("module unavailable"));
-  playEffect("correct");
+  playEffect("main_gain");
   await jest.advanceTimersByTimeAsync(1);
   expect(createAudioPlayer).not.toHaveBeenCalled();
 });
-test("الخلفية توقف الصوت وتلغي نتيجة مؤجلة حتى بعد الاستئناف", async () => {
+test("الخلفية توقف الصوت ولا تعيد تشغيله عند الاستئناف", async () => {
   jest.mocked(AsyncStorage.getItem).mockResolvedValue(null);
   const listener = jest.spyOn(AppState, "addEventListener");
   const { result } = await renderHookAsync(useSound);
@@ -156,10 +157,12 @@ test("الخلفية توقف الصوت وتلغي نتيجة مؤجلة حتى
     ([event]) => event === "change",
   )![1] as (value: string) => void;
   change("active");
-  result.current.feedback(false, true);
+  expect(result.current.channel.allowed()).toBe(true);
+  playEffect("main_loss");
   await jest.advanceTimersByTimeAsync(1);
   expect(player.play).toHaveBeenCalledTimes(1);
   change("background");
+  expect(result.current.channel.allowed()).toBe(false);
   change("active");
   await jest.advanceTimersByTimeAsync(500);
   expect(player.remove).toHaveBeenCalledTimes(1);
@@ -194,4 +197,32 @@ test("تقليل الحركة يحترم تغيّر النظام وتفضيلً�
   await unmountAsync();
   const next = await renderHookAsync(useMotion);
   expect(next.result.current.reduced).toBe(true);
+});
+
+test("نهاية صلاحية الإعداد المتأخر تمنع صوتًا قديما أثناء الاستمرار", async () => {
+  let resolve!: () => void;
+  jest.mocked(setAudioModeAsync).mockReturnValueOnce(
+    new Promise<void>((r) => {
+      resolve = r;
+    }),
+  );
+  playEffect("kite_miss");
+  await jest.advanceTimersByTimeAsync(2000);
+  resolve();
+  await jest.advanceTimersByTimeAsync(1);
+  expect(player.play).not.toHaveBeenCalled();
+});
+
+test("الانتظار أخفت من أصوات القرار ويتراجع أكثر مع قارئ الشاشة", async () => {
+  for (const reader of [false, true]) {
+    jest
+      .mocked(AccessibilityInfo.isScreenReaderEnabled)
+      .mockResolvedValue(reader);
+    playEffect("main_idle0");
+    await jest.advanceTimersByTimeAsync(1);
+    expect(player.volume).toBe(reader ? 0.055 : 0.32);
+    playEffect("main_gain");
+    await jest.advanceTimersByTimeAsync(1);
+    expect(player.volume).toBe(reader ? 0.15 : 0.48);
+  }
 });

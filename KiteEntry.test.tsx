@@ -109,6 +109,8 @@ test("إغلاق منتصف الحركة بعد ضغطتين ثم فوز بلا 
   await tick(220);
   expect(screen.getByText("الطائرة تتحرّك…")).toBeTruthy();
   expect((await saved()).moves).toEqual(["release"]);
+  expect(playEffect).toHaveBeenCalledTimes(1);
+  expect(playEffect).toHaveBeenCalledWith("kite_slide");
   await screen.unmountAsync();
   await open();
   expect(screen.queryByText("الطائرة تتحرّك…")).toBeNull();
@@ -120,9 +122,11 @@ test("إغلاق منتصف الحركة بعد ضغطتين ثم فوز بلا 
     boostedBest: null,
   });
   await tick(300);
-  expect(playEffect).toHaveBeenCalledWith("win");
+  expect(playEffect).toHaveBeenCalledWith("kite_win");
   await tap("نفس الرياح · تدريب بلا تسجيل");
+  expect(playEffect).toHaveBeenCalledWith("kite_start");
   for (let i = 0; i < 5; i++) await tap(pull);
+  expect(playEffect).toHaveBeenCalledWith("kite_move");
   expect(screen.getByText("انتهت الهبّات قبل الراية")).toBeTruthy();
   expect(await saved()).toMatchObject({
     height: 9,
@@ -131,7 +135,7 @@ test("إغلاق منتصف الحركة بعد ضغطتين ثم فوز بلا 
     winds: deck().winds,
   });
   await tick(300);
-  expect(playEffect).toHaveBeenCalledWith("loss");
+  expect(playEffect).toHaveBeenCalledWith("kite_loss");
   expect(await AsyncStorage.getItem(key)).toBeNull();
   await tap("رياح جديدة");
   expect(await saved()).toMatchObject({ moves: [], best: 5, practice: false });
@@ -150,15 +154,21 @@ test.each(["سهل", "متوسط", "صعب"])("المكافأة الفعلية �
     );
   });
   await tick();
+  expect(playEffect).toHaveBeenCalledWith("kite_gain");
   await tap("عودة للطيران");
   if (q.level !== 2) await tap("عاين الهبّة المقبلة");
   if (q.level !== 1) await tap("فعّل الواقي");
+  expect(playEffect).toHaveBeenCalledWith("kite_special");
   await screen.unmountAsync();
   await open();
   if (q.level !== 2)
     expect(screen.getByText("الهَبّة المقبلة هابطة")).toBeTruthy();
   if (q.level !== 1) expect(screen.getByText(/الواقي مفعّل/)).toBeTruthy();
+  jest.mocked(playEffect).mockClear();
   await tap(release);
+  expect(playEffect).toHaveBeenCalledWith(
+    q.level === 1 ? "kite_miss" : "kite_special",
+  );
   expect((await saved()).height).toBe(q.level === 1 ? 6 : 8);
   await tap(release);
   await tap(pull);
@@ -181,6 +191,7 @@ test("خطأ البطاقة محفوظ مع التفسير بلا تكلفة ث�
       }),
     );
   });
+  expect(playEffect).toHaveBeenCalledWith("kite_miss");
   await screen.unmountAsync();
   await open();
   expect(screen.getByText(writtenStep(q.explanations[i]))).toBeTruthy();
@@ -211,32 +222,85 @@ test("تجاوز البطاقة دون تغيير التقدم", async () => {
   expect(await AsyncStorage.getItem(key)).toBe(before);
 });
 test.each(["main", "mistakes"])(
-  "تعليق %s وحماية حفظه مع تقليل الحركة",
+  "حماية التقدم بعد مغادرة %s مع تقليل الحركة",
   async (mode) => {
     const s = start(initial()),
       q = current(s);
     const miss = submit(s, (q.answer + 1) % 4, q.id);
     const active = mode === "main" ? start(miss) : startMistakes(miss);
     await write(active);
+    await writeKite(deck());
     await AsyncStorage.setItem("solo-reduce-motion-v1", "1");
     await open();
     await tap(pull, 0);
     expect(screen.queryByText("الطائرة تتحرّك…")).toBeNull();
     await tick();
     await tap(release);
-    expect((await saved()).phase).toBe("play");
+    expect((await saved()).phase).toBe(mode === "main" ? "offer" : "play");
     await tap("الرئيسية");
-    await tap(mode === "main" ? "متابعة جولة المئة" : "متابعة تحدّي أخطائي");
+    if (mode === "main") {
+      expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+      expect(JSON.parse((await AsyncStorage.getItem(key))!)).toEqual({
+        ...active,
+        game: null,
+      });
+      return;
+    }
+    await tap("متابعة تحدّي أخطائي");
     expect(screen.getByText(current(active).prompt)).toBeTruthy();
     expect(await AsyncStorage.getItem(key)).toBe(JSON.stringify(active));
   },
 );
 test("إعادة حفظ القرار نفسه عند تعذر الكتابة", async () => {
+  await writeKite(deck());
   await open();
   const winds = (await saved()).winds;
   jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error());
   await tap(release);
   expect((await saved()).moves).toEqual([]);
+  expect(playEffect).not.toHaveBeenCalled();
   await tap("إعادة المحاولة");
+  expect(playEffect).toHaveBeenCalledTimes(1);
+  expect(playEffect).toHaveBeenCalledWith("kite_slide");
   expect(await saved()).toMatchObject({ winds, moves: ["release"] });
+});
+
+test("الكتم أثناء الطيران يمنع المؤثرات مع حفظ الحركة", async () => {
+  await writeKite(deck());
+  await open();
+  await tap("كتم المؤثرات");
+  jest.mocked(playEffect).mockClear();
+  await tap(release);
+  await tick(12000);
+  expect(playEffect).not.toHaveBeenCalled();
+  expect((await saved()).height).toBe(5);
+  await tap("تشغيل المؤثرات");
+  await tap(pull);
+  expect(playEffect).toHaveBeenCalledWith("kite_move");
+});
+
+test("مع تقليل الحركة يُسمع حسم الرحلة وحده على الهبّة الأخيرة", async () => {
+  await writeKite(deck());
+  await AsyncStorage.setItem("solo-reduce-motion-v1", "1");
+  await open();
+  for (const label of [release, release, release, release]) await tap(label);
+  jest.mocked(playEffect).mockClear();
+  await tap(pull);
+  expect((await saved()).phase).toBe("won");
+  expect(jest.mocked(playEffect).mock.calls).toEqual([["kite_win"]]);
+});
+
+test("تتصاعد الريح عند الانتظار وتتوقف عند مغادرة الرحلة", async () => {
+  await writeKite(deck());
+  await open();
+  for (const level of [0, 1, 2]) {
+    if (level) await tap(release);
+    jest.mocked(playEffect).mockClear();
+    await tick(8500);
+    expect(playEffect).toHaveBeenCalledWith("kite_idle" + level);
+  }
+  await tap("الرئيسية");
+  jest.mocked(playEffect).mockClear();
+  await tick(30000);
+  expect(playEffect).not.toHaveBeenCalled();
 });

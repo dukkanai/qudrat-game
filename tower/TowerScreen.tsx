@@ -23,7 +23,7 @@ import {
   TURNS,
   type Tower,
 } from "./game";
-import { analyze, type Balance } from "./physics";
+import type { Balance } from "./physics";
 import { useTower } from "./useTower";
 
 const sample = [
@@ -125,16 +125,13 @@ function Result({
 
 type Props = {
   solo: State;
-  feedback: (hit: boolean, done: boolean) => void;
   mute: React.ReactNode;
   exit: () => void;
 };
 
-export function TowerScreen({ solo, feedback, mute, exit }: Props) {
-  const { game, busy, error, send, moving, settled, retry } = useTower(
-    solo,
-    feedback,
-  );
+export function TowerScreen({ solo, mute, exit }: Props) {
+  const { game, balance, ghost, busy, error, send, moving, settled, retry } =
+    useTower(solo);
   const { width, height: screenHeight } = useWindowDimensions();
   const reduced = useContext(ReducedMotion);
   const scroll = useRef<ScrollView>(null);
@@ -150,7 +147,6 @@ export function TowerScreen({ solo, feedback, mute, exit }: Props) {
   }, [game?.phase, game?.turn, error]);
 
   const question = game && towerQuestion(game);
-  const ghost = game?.phase === "placing" ? candidate(game) : undefined;
   const compact = !!question && !ghost && !moving;
   const sceneWidth = Math.min(620, width) - 36;
   // Leave room for both arrows and the complete landing button on short screens.
@@ -168,8 +164,6 @@ export function TowerScreen({ solo, feedback, mute, exit }: Props) {
           ),
         ),
       );
-  const balance =
-    game && analyze(ghost ? [...game.blocks, ghost] : game.blocks);
   return (
     <ScrollView
       ref={scroll}

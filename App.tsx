@@ -18,11 +18,14 @@ import {
   submit,
 } from "./engine";
 import { digits as d } from "./reading";
-import { key, read, write } from "./storage";
+import { key, readAtLaunch, withoutMain, write } from "./storage";
 import { Button, colors as c, Line, ReducedMotion, styles as s } from "./ui";
 import { Round, skills } from "./Round";
 import { ThemeBackdrop } from "./Scenery";
-import { Ladder } from "./Ladder";
+import { skillLevel, skillEvent } from "./audio/skill";
+import { mainLevel, mainEvent } from "./audio/main";
+import { mistakesLevel, mistakesEvent } from "./audio/mistakes";
+import { SceneContext, useScene } from "./soundScene";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { kiteKey } from "./kiteStorage";
 import { BottomTabs, Tab } from "./BottomTabs";
@@ -44,6 +47,8 @@ type Page =
   Tab | "boutique" | "kite" | "snake" | "tower" | "play" | "replace" | "clear";
 type Action = "reset" | "save" | "answer" | "hint";
 type Pending = { value: State; action: Action };
+const events = { main: mainEvent, mistakes: mistakesEvent, skill: skillEvent };
+const levels = { main: mainLevel, mistakes: mistakesLevel, skill: skillLevel };
 const transitionMs = 600;
 const storageTimeoutMs = 6000;
 
@@ -114,7 +119,15 @@ function Solo() {
   const sound = useSound();
   const motion = useMotion();
   const g = state?.game;
-  const active = g && !g.done;
+  const active = g && !g.done && g.mode !== "main";
+  const room = g?.mode ?? "main";
+  const cue = useScene(
+    room,
+    page === "play" && g && !g.done && !help && !busy && !error && !transition
+      ? levels[room](g)
+      : null,
+    sound.channel,
+  );
   const gameName = g?.lesson
     ? "تدريب " + skills[g.lesson]
     : g?.mode === "mistakes"
@@ -152,6 +165,8 @@ function Solo() {
     if (lock.current) return;
     showHelp(false);
     sound.stop();
+    if (state && g?.mode === "main" && !g.done)
+      return void persist(withoutMain(state));
     go("home");
   }
   useEffect(() => {
@@ -226,7 +241,7 @@ function Solo() {
         if (value) {
           await write(value);
           saved = value;
-        } else saved = await read();
+        } else saved = await readAtLaunch();
       }
     } catch {
       if (action === "reset") {
@@ -253,7 +268,7 @@ function Solo() {
     latest.current = saved;
     showHelp(action === "hint");
     // Keep the answered card in place for one short, static acknowledgement.
-    // The device already has the next question, even if the app closes now.
+    // Commit progress before presentation, including non-resumable rounds.
     const advance = answer && !saved.game!.done;
     if (!advance) set(saved);
     replace(undefined);
@@ -271,7 +286,7 @@ function Solo() {
       if (advance) set(saved);
       showTransition(false);
     }, transitionMs);
-    sound.feedback(!saved.game!.done || saved.game!.won, saved.game!.done);
+    cue(events[room](saved.game!));
   }
   function begin(lesson?: number | "mistakes", focusId?: string) {
     if (lock.current || state !== latest.current) return;
@@ -293,6 +308,7 @@ function Solo() {
   }
   function openSkills() {
     if (lock.current) return;
+    sound.stop();
     pendingLesson.current = g?.lesson ?? expanded;
     go("skills");
   }
@@ -316,7 +332,7 @@ function Solo() {
     <>
       <Button
         label={sound.muted ? "تشغيل المؤثرات" : "كتم المؤثرات"}
-        disabled={sound.muted === null || showingSuccess}
+        disabled={sound.muted === null}
         press={sound.toggle}
       />
       {sound.warning && <Line size={16}>تعذّر حفظ إعداد الصوت على الجهاز.</Line>}
@@ -339,7 +355,9 @@ function Solo() {
             : SnakeScreen;
     return (
       <ReducedMotion.Provider value={motion.reduced}>
-        <Game solo={state} feedback={sound.feedback} mute={mute} exit={home} />
+        <SceneContext.Provider value={sound.channel}>
+          <Game solo={state} mute={mute} exit={home} />
+        </SceneContext.Provider>
       </ReducedMotion.Provider>
     );
   }
@@ -418,26 +436,14 @@ function Solo() {
                   <Line title size={32} color="white">
                     من سيقفل القدرات؟
                   </Line>
-                  {g && (
+                  {(g?.done || active) && (
                     <Button
                       hero
                       label={(active ? "متابعة " : "نتيجة ") + gameName}
                       press={() => go("play")}
                     />
                   )}
-                  <Ladder state={state} home />
-                  <Line color="white">
-                    اجمع ١٠٠ نقطة في ١٥ سؤالًا بلا مؤقّت. أول خطأ ينهي الجولة.
-                  </Line>
-                  <Button
-                    hero
-                    label={
-                      active && g.mode === "main"
-                        ? "ابدأ جولة المئة من جديد"
-                        : "ابدأ جولة المئة"
-                    }
-                    press={() => begin()}
-                  />
+                  <Button hero label="ابدأ جولة المئة" press={() => begin()} />
                 </View>
                 {state.previousBest > 0 && (
                   <Line size={16}>
@@ -467,11 +473,11 @@ function Solo() {
                       " من ١٠٠"}
                   </Line>
                 )}
-                <Line size={16} color={c.muted}>
-                  {state.errors.length
-                    ? "١٥ سؤالًا من أخطائك وأسئلة أخرى، من السهل إلى الصعب. أول خطأ ينهي التحدّي."
-                    : "يُفتح بعد أول خطأ."}
-                </Line>
+                {!state.errors.length && (
+                  <Line size={16} color={c.muted}>
+                    يُفتح بعد أول خطأ.
+                  </Line>
+                )}
                 <Button primary label="خيط الريح" press={() => go("kite")} />
                 <Button
                   primary
@@ -667,10 +673,10 @@ function Solo() {
             {(page === "play" || page === "replace") && (
               <Button disabled={disabled} label="الرئيسية" press={home} />
             )}
-            {page === "play" && mute}
             {busy && <Line>جارٍ الحفظ</Line>}
           </View>
         )}
+        {page === "play" && mute}
       </ScrollView>
       {navigation && (
         // At extreme font sizes the bar scrolls independently of the lesson list.

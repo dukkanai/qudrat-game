@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { BackHandler, ScrollView, View } from "react-native";
+import { useScene, type Gesture } from "../soundScene";
 import { State } from "../engine";
 import { Button, Line, colors as c, styles as s } from "../ui";
 import { digits as d } from "../reading";
@@ -201,14 +202,33 @@ function Receipt({ state: b, busy, send }: Controls) {
 }
 type Props = {
   solo: State;
-  feedback: (hit: boolean, done: boolean) => void;
   mute: React.ReactNode;
   exit: () => void;
 };
-export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
+// Compare committed states so a retried write sounds exactly like the first try.
+function gesture(before: Boutique, after: Boutique): Gesture | null {
+  if (before.angle !== after.angle) return "move";
+  if (before.page === "welcome" || before.page === "receipt") return "start";
+  if (after.page === "receipt") return "win";
+  if (after.page === "station") {
+    if (before.page !== "station") return "slide";
+    if (after.lessons!.tickets[after.station].choice === null) return null;
+    return earned(after, after.station) ? "gain" : "miss";
+  }
+  if (before.closet !== after.closet || before.benefit !== after.benefit)
+    return "special";
+  return before.looks !== after.looks ? "move" : "slide";
+}
+
+export function BoutiqueScreen({ solo, mute, exit }: Props) {
   const [state, set] = useState<Boutique>();
   const [busy, mark] = useState(false);
   const [error, fail] = useState("");
+  const arranging = state?.page === "design" || state?.page === "closet";
+  const cue = useScene(
+    "boutique",
+    arranging && !error ? ([0, 1, 2, 2] as const)[state.station] : null,
+  );
   const lock = useRef(false),
     alive = useRef(false);
   const current = useRef<Boutique | undefined>(undefined);
@@ -311,8 +331,8 @@ export function BoutiqueScreen({ solo, feedback, mute, exit }: Props) {
     } else {
       unlock();
     }
-    if (answered) feedback(earned(saved, saved.station), false);
-    if (switched && saved.page === "receipt") feedback(true, true);
+    const event = previous && gesture(previous, saved);
+    if (event) cue(event);
   }
   function send(action: Action) {
     if (!state || lock.current || state !== current.current || retry.current)

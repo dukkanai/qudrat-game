@@ -20,11 +20,11 @@ class Gates(unittest.TestCase):
     def test_effects(self):
         for platform in ("source", "android", "ios"):
             remaining = expected_effects(platform)
-            self.assertEqual(len(remaining), 4)
+            self.assertEqual(len(remaining), 66)
             for name in list(remaining):
                 with self.assertRaises(SystemExit):
                     check_stream(name, io.BytesIO(b"changed"), remaining)
-                effect = Path(name).stem.split("_")[-1]
+                effect = Path(name).stem.removeprefix("audio_effects_")
                 data = Path("audio/effects", effect + ".wav").read_bytes()
                 check_stream(name, io.BytesIO(data), remaining)
                 for invalid in (name, "../" + name, "extra.wav", "voice.m4a"):

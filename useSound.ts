@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { playEffect, stopEffects, Effect } from "./effects";
+import { stopEffects } from "./effects";
 
 const soundKey = "solo-muted-v1";
 export function useSound() {
   const [muted, setMuted] = useState<boolean | null>(null);
   const [warning, warn] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const foreground = useRef(
     AppState.currentState !== "background" &&
       AppState.currentState !== "inactive",
@@ -16,7 +15,6 @@ export function useSound() {
   const mounted = useRef(false);
   const queue = useRef(Promise.resolve());
   function stop() {
-    clearTimeout(timer.current);
     stopEffects();
   }
   useEffect(() => {
@@ -66,15 +64,12 @@ export function useSound() {
         },
       );
   }
-  function cue(name: Effect) {
-    if (mounted.current && allowed.current && foreground.current)
-      playEffect(name);
-  }
-  function feedback(hit: boolean, done: boolean) {
-    clearTimeout(timer.current);
-    if (!mounted.current || !allowed.current || !foreground.current) return;
-    cue(hit ? "correct" : "wrong");
-    if (done) timer.current = setTimeout(() => cue(hit ? "win" : "loss"), 280);
-  }
-  return { muted, warning, toggle, feedback, stop };
+  const channel = useMemo(
+    () => ({
+      enabled: muted === false,
+      allowed: () => mounted.current && allowed.current && foreground.current,
+    }),
+    [muted],
+  );
+  return { channel, muted, warning, toggle, stop };
 }

@@ -72,6 +72,14 @@ import {
 } from "./snakeEngine";
 import { strategy } from "./strategies";
 
+function boardSounds() {
+  return jest
+    .mocked(playEffect)
+    .mock.calls.map(([name]) => name)
+    .filter(
+      (name) => name.startsWith("snake_") && !name.startsWith("snake_idle"),
+    );
+}
 function exclude(level: number) {
   return bank.filter((q) => q.level !== level).map((q) => q.id);
 }
@@ -103,6 +111,24 @@ async function options() {
   return { q, hit: button(q.answer), miss: button((q.answer + 1) % 4) };
 }
 
+test("يتغيّر احتكاك الانتظار مع التقدّم ويتوقف عند مغادرة اللوحة", async () => {
+  await writeSnake(startSnake(exclude(2)));
+  await enter();
+  await tick(9000);
+  expect(playEffect).toHaveBeenCalledWith("snake_idle0");
+  const { hit } = await options();
+  await act(async () => {
+    fireEvent.press(hit);
+  });
+  await tick(1800);
+  await tap("سؤال جديد");
+  await tick(9000);
+  expect(playEffect).toHaveBeenCalledWith("snake_idle1");
+  await tap("الرئيسية");
+  jest.mocked(playEffect).mockClear();
+  await tick(20000);
+  expect(playEffect).not.toHaveBeenCalled();
+});
 test("من أول فتحة إلى تفسير الخطأ وإعادة فتح نفس السؤال التالي", async () => {
   await enter();
   expect(await readSnake()).toBeNull();
@@ -128,6 +154,7 @@ test("من أول فتحة إلى تفسير الخطأ وإعادة فتح نف
     turns: 1,
     correct: 0,
   });
+  expect(boardSounds()).toEqual(["snake_start", "snake_miss"]);
   await tap("سؤال جديد");
   const next = await readSnake();
   expect(next!.card).not.toBe(q.id);
@@ -152,10 +179,43 @@ test("تثبيت حركة السلم قبل الرسم ومنع التكرار �
     turns: 1,
     last: { from: 1, landed: 3, to: 15, kind: "ladder" },
   });
+  expect(boardSounds()).toEqual([]);
   await reopen();
+  expect(boardSounds()).toEqual([]);
   expect(screen.getByText(/صعدت السلم/)).toBeTruthy();
   expect(screen.queryByText("تتحرّك القطعة…")).toBeNull();
   expect(await readSnake()).toEqual(saved);
+});
+test.each([true, false])(
+  "وقع الخانات يسبق صعود السلم مع الكتم أثناء السير %s",
+  async (muted) => {
+    await writeSnake(startSnake(exclude(2)));
+    await enter();
+    const { hit } = await options();
+    await act(async () => {
+      fireEvent.press(hit);
+    });
+    await tick(380);
+    expect(boardSounds()).toEqual(["snake_move"]);
+    if (muted) await tap("كتم المؤثرات", 0);
+    await tick(300);
+    const steps = muted ? ["snake_move"] : ["snake_move", "snake_move"];
+    expect(boardSounds()).toEqual(steps);
+    await tick(1000);
+    expect(screen.getByText(/صعدت السلم/)).toBeTruthy();
+    expect(boardSounds()).toEqual(muted ? steps : [...steps, "snake_special"]);
+  },
+);
+test("المرور بقاعدة السلم دون توقف ينتهي بوقع عادي", async () => {
+  await writeSnake(startSnake(exclude(3)));
+  await enter();
+  const { hit } = await options();
+  await act(async () => {
+    fireEvent.press(hit);
+  });
+  await tick(1200);
+  expect((await readSnake())!.position).toBe(4);
+  expect(boardSounds()).toEqual(["snake_move", "snake_move", "snake_gain"]);
 });
 test("رأس الثعبان وحده يهبط بالقطعة والتخزين يسبق عرض الحركة", async () => {
   const first = startSnake(exclude(2));
@@ -172,7 +232,9 @@ test("رأس الثعبان وحده يهبط بالقطعة والتخزين ي
   });
   expect(await readSnake()).toEqual(snake);
   expect(screen.queryByText("تتحرّك القطعة…")).toBeNull();
+  expect(boardSounds()).toEqual([]);
   await tap("إعادة المحاولة", 2200);
+  expect(boardSounds()).toEqual(["snake_move", "snake_slide"]);
   expect(screen.getByText(/هبطت من رأس الثعبان/)).toBeTruthy();
   expect(await readSnake()).toMatchObject({
     position: 4,
@@ -195,7 +257,7 @@ test("الفوز عند التجاوز محفوظ مع تقليل الحركة",
   expect(screen.queryByText("تتحرّك القطعة…")).toBeNull();
   expect(screen.getByText(/فزت! وصلت/)).toBeTruthy();
   await tick();
-  expect(playEffect).toHaveBeenCalledWith("win");
+  expect(boardSounds()).toEqual(["snake_win"]);
   await reopen();
   expect((await readSnake())!.phase).toBe("won");
   await tap("العب من جديد");
@@ -217,17 +279,24 @@ test.each(["main", "skill", "mistakes"])(
     const kite = await AsyncStorage.getItem(kiteKey);
     await enter();
     await tap("ابدأ من الخانة ١");
-    expect(active.game!.ids).not.toContain((await readSnake())!.card);
+    if (mode !== "main")
+      expect(active.game!.ids).not.toContain((await readSnake())!.card);
     await tap("الرئيسية");
     await tap("تقدّمي");
     await tap("إعدادات");
     await tap("ألعاب");
+    if (mode === "main") {
+      expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+      expect(screen.getByText("ابدأ جولة المئة")).toBeTruthy();
+      expect(JSON.parse((await AsyncStorage.getItem(key))!)).toEqual({
+        ...active,
+        game: null,
+      });
+      expect(await AsyncStorage.getItem(kiteKey)).toBe(kite);
+      return;
+    }
     await tap(
-      mode === "main"
-        ? "متابعة جولة المئة"
-        : mode === "skill"
-          ? "متابعة تدريب النسبة المئوية"
-          : "متابعة تحدّي أخطائي",
+      mode === "skill" ? "متابعة تدريب النسبة المئوية" : "متابعة تحدّي أخطائي",
     );
     expect(
       screen.getByTestId("route-" + mode, { includeHiddenElements: true }),

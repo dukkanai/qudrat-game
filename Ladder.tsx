@@ -12,13 +12,6 @@ export function station(score: number) {
     stages[3]
   );
 }
-export function target(best: number) {
-  const next = stops.find((n) => n > best);
-  if (!next) return "بلغت بوابة ١٠٠. هل تفتحها من جديد؟";
-  if (!best) return "سجّل أول رقم لك على سُلّم المئة";
-  return "هدفك التالي " + d(next) + (next <= 10 ? " نقاط" : " نقطة");
-}
-
 function Rungs({ score, best }: { score: number; best: number }) {
   return (
     <View
@@ -64,18 +57,10 @@ function Rungs({ score, best }: { score: number; best: number }) {
   );
 }
 
-export function Ladder({
-  state,
-  home = false,
-}: {
-  state: State;
-  home?: boolean;
-}) {
-  const g = state.game;
-  const score = home ? state.best : g!.score;
-  const previous = home
-    ? state.best
-    : (g!.recordAtStart ?? bestFor(state, g!.mode));
+export function Ladder({ state }: { state: State }) {
+  const g = state.game!;
+  const score = g.score;
+  const previous = g.recordAtStart ?? bestFor(state, g.mode);
   const ahead = score > previous;
   return (
     <View
@@ -92,33 +77,21 @@ export function Ladder({
         size={17}
         bold
         color={c.sea}
-        spoken={
-          !home && score > 0 ? "إجابة صحيحة. " + scoreMessage(score) : undefined
-        }
+        spoken={score > 0 ? "إجابة صحيحة. " + scoreMessage(score) : undefined}
       >
-        {home ? "سُلّم المئة" : scoreMessage(score)}
+        {scoreMessage(score)}
       </Line>
       <Rungs score={score} best={previous} />
-      {home && (
-        <Line size={16}>
-          ابدأ بالإحماء، ثم التحدّي عند ٢٠ نقطة، والحسم عند ٥٠.
-        </Line>
-      )}
-      {!home && (
-        <Line color={c.sea} bold size={16}>
-          {station(score)}
-        </Line>
-      )}
-      {(previous > 0 || (home && state.previousBest > 0)) && (
+      <Line color={c.sea} bold size={16}>
+        {station(score)}
+      </Line>
+      {previous > 0 && (
         <Line size={15} color={c.muted}>
-          {home
-            ? "أفضل نتيجة في جولة المئة " + d(score) + " من ١٠٠"
-            : ahead
-              ? "تجاوزت رقمك السابق " + d(previous)
-              : "أفضل نتيجة لك هنا " + d(previous) + " من ١٠٠"}
+          {ahead
+            ? "تجاوزت رقمك السابق " + d(previous)
+            : "أفضل نتيجة لك هنا " + d(previous) + " من ١٠٠"}
         </Line>
       )}
-      {home && <Line bold>{target(score)}</Line>}
     </View>
   );
 }

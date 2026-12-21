@@ -367,3 +367,38 @@ test("مصدر الرقم القديم مؤكد فقط بقدر النقاط ا�
   expect(start(upgraded).game!.recordAtStart).toBe(0);
   expect(startMistakes(upgraded).game!.recordAtStart).toBe(4);
 });
+
+test("انتهاء المئة عند الإقلاع يُبقي الإتقان والأرقام والأخطاء ولا يعيد احتسابها", async () => {
+  const { readAtLaunch, withoutMain } =
+    require("./storage") as typeof import("./storage");
+  const failed = play(start(initial(), 18), false);
+  const finished = play(play(startMistakes(failed), true), false);
+  const playing = play(start({ ...finished, previousBest: 76 }), true);
+  await write(playing);
+  const statsBefore = stats(playing, 18);
+  for (let i = 0; i < 2; i++) {
+    const retired = await readAtLaunch();
+    expect(retired).toEqual({ ...playing, game: null });
+    expect(stats(retired, 18)).toEqual(statsBefore);
+    expect(retired.best).toBe(4);
+    expect(retired.mistakesBest).toBe(4);
+    expect(retired.previousBest).toBe(76);
+    expect(retired.errors).toEqual(finished.errors);
+    expect(start(retired).game).toMatchObject({
+      index: 0,
+      correct: 0,
+      score: 0,
+      answers: [],
+    });
+  }
+  for (const s of [
+    finished,
+    play(playing, false),
+    startMistakes(finished),
+    start(finished, 18),
+  ]) {
+    expect(withoutMain(s)).toBe(s);
+    await write(s);
+    expect(await readAtLaunch()).toEqual(s);
+  }
+});

@@ -112,7 +112,7 @@ test("الرجوع يلغي المسح ثم يعيد الألعاب، والتأ
       expect(handlers.mock.calls.at(-1)![1]()).toBe(true);
     });
   }
-  const game = start(initial());
+  const game = start(initial(), 18);
   await write(game);
   const mute = "solo-muted-v1",
     reduce = "solo-reduce-motion-v1";
@@ -142,7 +142,7 @@ test("الرجوع يلغي المسح ثم يعيد الألعاب، والتأ
 });
 
 test("فشل مسح الألعاب يبقي التقدّم الأساسي إلى حين إعادة المحاولة", async () => {
-  const game = start(initial());
+  const game = start(initial(), 18);
   await write(game);
   await renderAsync(<App />);
   await tap("إعدادات");
@@ -159,7 +159,7 @@ test("فشل مسح الألعاب يبقي التقدّم الأساسي إلى
 test("تلغي المهلة المسح قبل حسم تثبيت القطعة ولا يحذف الحفظ المتأخر أي تقدّم", async () => {
   jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
   const back = jest.spyOn(BackHandler, "addEventListener");
-  const game = start(initial());
+  const game = start(initial(), 18);
   await write(game);
   const tower = startTower(game);
   const placing = towerStep(tower, { choice: towerQuestion(tower)!.answer });
@@ -199,7 +199,7 @@ test("تلغي المهلة المسح قبل حسم تثبيت القطعة و�
 
 test("انقضاء مهلة القفل لا يمرّر المسح القديم مع إعادة المحاولة", async () => {
   jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  await write(start(initial()));
+  await write(start(initial(), 18));
   await renderAsync(<App />);
   const gate = pause();
   jest.spyOn(towerStorage, "withTowerLock").mockImplementation(async (task) => {
@@ -220,7 +220,7 @@ test("انقضاء مهلة القفل لا يمرّر المسح القديم �
 
 test("العودة بعد تعليق المؤقّت لا تبدأ الحذف المتأخر عند إتاحة القفل", async () => {
   jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
-  const game = start(initial());
+  const game = start(initial(), 18);
   await write(game);
   await renderAsync(<App />);
   const gate = pause();
@@ -252,9 +252,9 @@ test("رفض طلب القفل يتيح الإلغاء من دون إبلاغ ا
 });
 
 test("الرجوع بعد رفض المسح مرتين يعيد قراءة ما بقي بعد الحذف الجزئي", async () => {
-  await write(start(initial()));
+  await write(start(initial(), 18));
   await renderAsync(<App />);
-  expect(screen.getByText("متابعة جولة المئة")).toBeTruthy();
+  expect(screen.getByText("متابعة تدريب النسبة المئوية")).toBeTruthy();
   const remove = jest.mocked(AsyncStorage.multiRemove).getMockImplementation()!;
   jest
     .mocked(AsyncStorage.multiRemove)
@@ -271,14 +271,14 @@ test("الرجوع بعد رفض المسح مرتين يعيد قراءة ما 
   await tap("العودة إلى الألعاب");
   expect(AsyncStorage.getItem).toHaveBeenCalledWith(key);
   expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(2);
-  expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+  expect(screen.queryByText("متابعة تدريب النسبة المئوية")).toBeNull();
   expect(screen.getByText("ابدأ جولة المئة")).toBeTruthy();
   selected("ألعاب");
 });
 
 test("تعذّر القراءة عند الرجوع بعد رفض المسح لا يكشف الجولة القديمة ولا يكرّر الحذف", async () => {
   const back = jest.spyOn(BackHandler, "addEventListener");
-  await write(start(initial()));
+  await write(start(initial(), 18));
   await renderAsync(<App />);
   jest.mocked(AsyncStorage.multiRemove).mockRejectedValueOnce(new Error());
   await confirmErase();
@@ -288,17 +288,17 @@ test("تعذّر القراءة عند الرجوع بعد رفض المسح ل�
   });
   expect(screen.getByText(/تعذرت قراءة التقدم/)).toBeTruthy();
   expect(screen.queryByRole("tab")).toBeNull();
-  expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+  expect(screen.queryByText("متابعة تدريب النسبة المئوية")).toBeNull();
   await tap("إعادة المحاولة");
   expect(AsyncStorage.multiRemove).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("متابعة جولة المئة")).toBeTruthy();
+  expect(screen.getByText("متابعة تدريب النسبة المئوية")).toBeTruthy();
   selected("ألعاب");
 });
 
 test("لا تتيح مهلة المسح بعد بدئه إعادة الحذف أو اللعب قبل وصول النتيجة", async () => {
   jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
   const back = jest.spyOn(BackHandler, "addEventListener");
-  await write(start(initial()));
+  await write(start(initial(), 18));
   await renderAsync(<App />);
   const gate = pause();
   const remove = jest.mocked(AsyncStorage.multiRemove).getMockImplementation()!;

@@ -4,16 +4,16 @@ import { alternative, speak, writtenStep } from "./reading";
 import { strategy } from "./strategies";
 import { illustrationText } from "./Scenery";
 import reviewed from "./reviewed.json";
-import { station, target } from "./Ladder";
+import { station } from "./Ladder";
 
 const numbers = (s: string): string[] => s.match(/[٠-٩]+(?:٫[٠-٩]+)?/g) ?? [];
 test("شروح مستقلة ومراجعة كاملة لبطاقات المعطيات", () => {
   expect(new Set(bank.map((q) => strategy(q).hint)).size).toBe(bank.length);
   expect(bank.filter((q) => illustrationText(q))).toHaveLength(13);
   expect(Object.keys(reviewed)).toEqual(bank.map((q) => q.id));
-  expect(target(54)).toBe("هدفك التالي ٦٠ نقطة");
+  expect(station(54)).toBe("الحسم");
   expect(station(100)).toBe("بوابة ١٠٠");
-  expect(target(100)).toContain("من جديد");
+  expect(station(20)).toBe("التحدّي");
 });
 test.each(bank)(
   "$id خطوات مرتبطة بالمعطيات قبل الإجابة وتفسير المشتتات بعدها",

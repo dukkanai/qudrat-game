@@ -128,7 +128,7 @@ test("مرور التركيز لا يعتمد والتنشيط المتعمد ي
   });
 });
 test.each([true, false])(
-  "ضغط خيارين قبل اكتمال الكتابة واستعادة الجولة، الأول صحيح %s",
+  "ضغط خيارين قبل اكتمال الكتابة وإعادة فتح التطبيق، الأول صحيح %s",
   async (hit) => {
     const { state, q, options } = await round();
     const wrong = (q.answer + 1) % 4;
@@ -172,7 +172,7 @@ test.each([true, false])(
       expect(screen.queryByText("إجابة صحيحة!")).toBeNull();
       expect(
         screen.getByRole("button", { name: "كتم المؤثرات" }),
-      ).toBeDisabled();
+      ).toBeEnabled();
       expect(screen.queryByText(current(saved).prompt)).toBeNull();
     } else {
       expect(screen.getByText("انتهت الجولة")).toBeTruthy();
@@ -181,13 +181,29 @@ test.each([true, false])(
     }
     await screen.unmountAsync();
     await renderAsync(<App />);
-    await tap(hit ? "متابعة جولة المئة" : "نتيجة جولة المئة");
-    await tick();
-    expect(screen.getByText(current(saved).prompt)).toBeTruthy();
-    if (!hit)
+    expect(screen.queryByText("متابعة جولة المئة")).toBeNull();
+    if (hit) {
+      const ended = { ...saved, game: null };
+      expect(await read()).toEqual(ended);
+      expect(AsyncStorage.setItem).toHaveBeenCalledTimes(3);
+      await tap("ابدأ جولة المئة");
+      const fresh = await read();
+      expect(fresh.session).toBe(saved.session + 1);
+      expect(fresh.history[q.id]).toEqual(saved.history[q.id]);
+      expect(fresh.game).toMatchObject({
+        index: 0,
+        score: 0,
+        answers: [],
+        recordAtStart: 4,
+      });
+    } else {
+      await tap("نتيجة جولة المئة");
+      await tick();
+      expect(screen.getByText(current(saved).prompt)).toBeTruthy();
       expect(screen.getByText(writtenStep(q.explanations[first]))).toBeTruthy();
-    expect(await read()).toEqual(saved);
-    expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+      expect(await read()).toEqual(saved);
+      expect(AsyncStorage.setItem).toHaveBeenCalledTimes(2);
+    }
     expect(playEffect).toHaveBeenCalledTimes(1);
     arabic();
   },
@@ -207,9 +223,8 @@ test("تحدّي الأخطاء مغلق ثم يقدّم خطأ الجولة أ�
   expect(screen.getByText("٤ من ١٠٠ نقطة")).toBeTruthy();
   await tick();
   expect(jest.mocked(playEffect).mock.calls.flat()).toEqual([
-    "correct",
-    "wrong",
-    "loss",
+    "main_gain",
+    "main_loss",
   ]);
   await tap("الرئيسية");
   await tap("تحدّي أخطائي");
@@ -234,7 +249,8 @@ test("تحدّي الأخطاء مغلق ثم يقدّم خطأ الجولة أ�
   expect((await read()).game!.score).toBe(100);
   await screen.unmountAsync();
   await renderAsync(<App />);
-  expect(screen.getByText("هدفك التالي ٨ نقاط")).toBeTruthy();
+  expect(screen.queryByText(/هدفك التالي/)).toBeNull();
+  expect((await read()).best).toBe(4);
   expect(screen.getByText("أفضل نتيجة في تحدّي أخطائي ١٠٠ من ١٠٠")).toBeTruthy();
   await tap("ابدأ جولة المئة");
   expect((await read()).game!.recordAtStart).toBe(4);
@@ -333,8 +349,14 @@ test("جولة كاملة عبر الواجهة وحفظ النتيجة", async 
   expect(screen.getByText(/بوابة ١٠٠.*رقم شخصي جديد/)).toBeTruthy();
   expect(screen.getByText("فزت بالجولة!")).toBeTruthy();
   expect(jest.mocked(playEffect).mock.calls.flat()).toEqual([
-    ...Array(15).fill("correct"),
-    "win",
+    ...Array.from({ length: 14 }, (_, i) =>
+      (i + 1) % 5 === 0
+        ? "main_special"
+        : i % 2 === 0
+          ? "main_gain"
+          : "main_move",
+    ),
+    "main_win",
   ]);
   arabic();
 });
@@ -389,17 +411,16 @@ test("قارئ الشاشة يقرأ السؤال وحده وتعمل المؤث
   );
   focus.mockClear();
   expect(jest.mocked(playEffect).mock.calls.flat()).toEqual([
-    "correct",
-    "wrong",
-    "loss",
+    "main_gain",
+    "main_loss",
   ]);
 });
-test("الكتم أثناء عرض النتيجة يلغي صوت الخسارة المعلّق", async () => {
+test("الكتم أثناء عرض النتيجة يوقف الأثر دون تكراره", async () => {
   const { q } = await round();
   await pressOption((q.answer + 1) % 4);
   await tap("كتم المؤثرات");
   await tick();
-  expect(jest.mocked(playEffect).mock.calls.flat()).toEqual(["wrong"]);
+  expect(jest.mocked(playEffect).mock.calls.flat()).toEqual(["main_loss"]);
 });
 
 test("تبدّل المشهد وإخفاء الخطوات وكسر الرقم عند إعادة المحاولة", async () => {
@@ -421,7 +442,8 @@ test("تبدّل المشهد وإخفاء الخطوات وكسر الرقم ع
   await tick();
   await screen.unmountAsync();
   await renderAsync(<App />);
-  expect(screen.getByText("هدفك التالي ٨ نقاط")).toBeTruthy();
+  expect(screen.queryByText(/هدفك التالي/)).toBeNull();
+  expect((await read()).best).toBe(4);
   await tap("ابدأ جولة المئة");
   expect(scene()).toBe(firstScene + 1);
   for (let i = 0; i < 2; i++) {
@@ -452,33 +474,32 @@ test("تفضيل تقليل الحركة محفوظ ويعلو عليه إعدا
 });
 
 test.each([true, false])(
-  "إخفاء الشرح والاستئناف ثم سؤال آخر من المهارة ذاتها بمساعدة ثانية %s",
+  "إخفاء الشرح واستئناف التدريب ثم سؤال آخر من المهارة ذاتها بمساعدة ثانية %s",
   async (again) => {
-    const seed = start(initial());
-    const pair = ["18-02", "18-03"];
+    const seed = start(initial(), 18);
     seed.game!.ids = [
-      ...pair,
-      ...seed
-        .game!.ids.slice(0, 5)
-        .filter((id) => !pair.includes(id))
-        .slice(0, 3),
-      ...seed.game!.ids.slice(5),
+      "18-02",
+      "18-03",
+      ...bank
+        .filter((q) => q.lesson === 18 && !["18-02", "18-03"].includes(q.id))
+        .slice(0, 3)
+        .map((q) => q.id),
     ];
     seed.history = { "18-02": { attempts: 0, correct: 0, firstSuccess: 0 } };
     await write(seed);
     await renderAsync(<App />);
-    await tap("متابعة جولة المئة");
+    await tap("متابعة تدريب النسبة المئوية");
     await tap("اشرح لي");
     await tap("إخفاء الشرح");
     await screen.unmountAsync();
     await renderAsync(<App />);
-    await tap("متابعة جولة المئة");
+    await tap("متابعة تدريب النسبة المئوية");
     expect(screen.getByText("عرض الشرح مجددًا")).toBeTruthy();
     expect(screen.queryByText("دورك الآن")).toBeNull();
     await pressOption(current(seed).answer);
     await tick();
     const after = await read();
-    expect(after.game!.score).toBe(4);
+    expect(after.game!.correct).toBe(1);
     expect(after.history["18-02"]).toMatchObject({
       attempts: 1,
       correct: 1,
@@ -495,7 +516,7 @@ test.each([true, false])(
     }
     await pressOption(next.answer);
     const saved = await read();
-    expect(saved.game!.score).toBe(8);
+    expect(saved.game!.correct).toBe(2);
     expect(saved.history[next.id].firstSuccess).toBe(again ? 0 : seed.session);
   },
 );
@@ -529,7 +550,7 @@ test("الرقم السابق ظاهر منفصلًا ولا تتغير المح
   await renderAsync(<App />);
   expect(await AsyncStorage.getItem("solo-v1")).toBe(old);
   expect(screen.getByText(/رقم سابق مشترك ٥٤/)).toBeTruthy();
-  expect(screen.getByText(/أفضل نتيجة في جولة المئة +٠ من ١٠٠/)).toBeTruthy();
+  expect(screen.queryByText(/أفضل نتيجة في جولة المئة/)).toBeNull();
   await tap("ابدأ جولة المئة");
   await tap("إنهاء اللعب والبدء من جديد");
   expect((await read()).game!.recordAtStart).toBe(0);
@@ -537,7 +558,8 @@ test("الرقم السابق ظاهر منفصلًا ولا تتغير المح
   await screen.unmountAsync();
   await renderAsync(<App />);
   expect(screen.getByText(/رقم سابق مشترك ٥٤/)).toBeTruthy();
-  expect(screen.getByText("هدفك التالي ٨ نقاط")).toBeTruthy();
+  expect(screen.queryByText(/هدفك التالي/)).toBeNull();
+  expect((await read()).best).toBe(4);
 });
 
 test("تزامن طلب الشرح والإجابة لا يكشف الخطوات قبل حفظ المساعدة", async () => {
@@ -763,4 +785,38 @@ test("تكرار لمسة الشرح بعد التمرير لا يخرج من ا
   await tick(120);
   await touch(choices[q.answer], 355);
   expect((await read()).game?.score).toBe(4);
+});
+
+test("الخروج ينهي المئة وحدها ويحفظ الأخطاء وأثر المهارة والرقم دون بطاقة زائدة", async () => {
+  const seed = start(initial(), 18);
+  const first = current(seed);
+  const lost = submit(seed, (first.answer + 1) % 4, first.id);
+  await write(lost);
+  await renderAsync(<App />);
+  await tap("ابدأ جولة المئة");
+  const q = current(await read());
+  await pressOption(q.answer);
+  await tick();
+  const progress = await read();
+  await tap("الرئيسية");
+  expect(await read()).toEqual({ ...progress, game: null });
+  expect(progress.errors).toEqual(lost.errors);
+  for (const text of [
+    /متابعة جولة المئة/,
+    /ابدأ بالإحماء/,
+    /هدفك التالي/,
+    /أفضل نتيجة في جولة المئة/,
+    /اجمع ١٠٠ نقطة/,
+    /١٥ سؤالًا من أخطائك/,
+  ])
+    expect(screen.queryByText(text)).toBeNull();
+  await tap("تقدّمي");
+  expect(screen.getByText("تقدّمي في المهارات")).toBeTruthy();
+  await tap("ألعاب");
+  await tap("ابدأ جولة المئة");
+  expect((await read()).game).toMatchObject({
+    index: 0,
+    score: 0,
+    recordAtStart: 4,
+  });
 });
