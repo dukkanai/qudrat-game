@@ -1,0 +1,27 @@
+name: Validate Qudrat Build 8 on the same macOS runner
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: qudrat-iphone-device-preflight
+  cancel-in-progress: false
+jobs:
+  iphone_device:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: '66de3ca22b64f9b0ca86da616683d8117971ed4a'
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.19.0'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: python3 -B ci/check_package.py source
+      - run: python3 -B ci/test_checks.py
+      - run: npm run check
+      - name: Validate unsigned iPhone package for Build 8
+        run: python3 -B ci/device_preflight.py
